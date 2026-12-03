@@ -234,7 +234,7 @@ async function respond(inv: any, action: 'accept' | 'reject') {
   try {
     await apiFetch(`/api/member-groups/${inv.uuid}/${action}/`, { method: 'POST' });
     invitations.value = invitations.value.filter(i => i.uuid !== inv.uuid);
-    if (action === 'accept') router.push(localePath(`/group/${inv.group.uuid}`));
+    if (action === 'accept') router.push(localePath(`/farmer/organisations`));
   } catch (err) {
     console.error(`Erreur ${action}:`, err);
     alert(t("invitations.errorResponse"));
