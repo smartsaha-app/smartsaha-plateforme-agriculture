@@ -44,12 +44,11 @@ class Crop(models.Model):
         related_name='crops'
     )
     name = models.CharField(max_length=255)
-    variety = models.ForeignKey(
+    #tables multiple variete pour crops
+    varieties = models.ManyToManyField(
         'Variety',
-        on_delete=models.SET_NULL,
-        null=True,
         blank=True,
-        related_name='crops'
+        related_name='crop_list'
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -62,10 +61,8 @@ class Crop(models.Model):
         return self.get_display_name()
 
     def get_display_name(self) -> str:
-        """Retourne 'Nom (Variété)' ou juste 'Nom' si pas de variété."""
-        if self.variety:
-            return f"{self.name} ({self.variety.name})"
-        return self.name
+        names = ", ".join(v.name for v in self.varieties.all())
+        return f"{self.name} ({names})" if names else self.name
 
 
 class ParcelCrop(models.Model):

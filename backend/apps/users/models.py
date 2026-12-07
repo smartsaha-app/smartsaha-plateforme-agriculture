@@ -152,3 +152,16 @@ class BIReport(models.Model):
 
     def __str__(self):
         return f"{self.name} - {self.user.username}"
+
+#pdp user
+class Photo(models.Model):
+    user = models.ForeignKey(
+        'users.User',
+        on_delete=models.CASCADE,
+        related_name='photos'
+    )
+    photo = models.ImageField(upload_to='users/photos/')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']

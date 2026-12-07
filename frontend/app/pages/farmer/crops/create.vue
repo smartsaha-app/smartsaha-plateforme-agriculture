@@ -50,29 +50,30 @@
             </div>
           </div>
 
-          <!-- Variété -->
+          <!-- Variété (multi) -->
+          <!-- Variétés -->
           <div class="space-y-2">
             <label class="text-[10px] font-black text-gray-400 uppercase tracking-widest block">
               {{ t('variety') }} <span class="text-[#10b481]">*</span>
             </label>
-            <div class="relative">
-              <i class="bx bx-category absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-lg pointer-events-none"></i>
-              <select
-                v-model="form.variety_id"
-                required
-                class="w-full pl-11 pr-10 py-3.5 bg-gray-50 border border-gray-100 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#10b481]/20 focus:border-[#10b481]/40 transition-all font-medium text-[#112830] appearance-none cursor-pointer"
-                :class="{ 'border-[#10b481]/30 bg-emerald-50/20': form.variety_id }"
+            <div class="flex flex-wrap gap-2 p-2 bg-gray-50 border border-gray-100 rounded-xl max-h-52 overflow-y-auto">
+              <button v-for="v in varieties" :key="v.id"
+                type="button" @click="toggleVariety(v.id)"
+                :class="[
+                  'px-3 py-2 rounded-lg text-xs font-bold border transition-all',
+                  isSelected(v.id)
+                    ? 'bg-[#10b481] border-[#10b481] text-white'
+                    : 'bg-white border-gray-100 text-[#112830]'
+                ]"
               >
-                <option disabled value="">{{ t('select_variety') }}</option>
-                <option v-for="v in varieties" :key="v.id" :value="v.id">{{ v.name }}</option>
-              </select>
-              <i class="bx bx-chevron-down absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"></i>
+                {{ v.name }}
+              </button>
             </div>
           </div>
 
           <!-- Aperçu animé -->
           <transition name="slide-down">
-            <div v-if="form.name && form.variety_id"
+            <div v-if="form.name && form.variety_ids.length"
               class="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-100 rounded-xl">
               <div class="w-10 h-10 rounded-xl bg-[#10b481] flex items-center justify-center flex-shrink-0">
                 <i class="bx bx-leaf text-white text-lg"></i>
@@ -97,7 +98,7 @@
             </NuxtLink>
             <button
               type="submit"
-              :disabled="isLoading || !form.name || !form.variety_id"
+              :disabled="isLoading || !form.name || !form.variety_ids.length"
               class="flex-[2] py-3 rounded-xl bg-[#112830] text-white font-bold text-sm hover:bg-[#10b481] transition-all shadow-sm disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
             >
               <div v-if="isLoading" class="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
@@ -212,7 +213,7 @@ const router    = useRouter();
 const authStore = useAuthStore();
 const { apiFetch } = useApi();
 
-const form      = ref({ name: '', variety_id: '' });
+const form      = ref({ name: '', variety_ids: [] as any[] });
 const varieties = ref<any[]>([]);
 const isLoading = ref(false);
 const notification = ref({ visible: false, message: '', type: 'success' as 'success' | 'error' });
@@ -225,7 +226,10 @@ const benefits = [
 ];
 
 const selectedVarietyName = computed(() =>
-  varieties.value.find(v => v.id == form.value.variety_id)?.name || ''
+  varieties.value
+    .filter(v => form.value.variety_ids.includes(v.id))
+    .map(v => v.name)
+    .join(', ')
 );
 
 function showNotification(message: string, type: 'success' | 'error' = 'success', duration = 3000) {
@@ -243,13 +247,32 @@ onMounted(async () => {
   }
 });
 
+
+//////verification et selection de varietes multiple
+function isSelected(id: any) {
+  return form.value.variety_ids.includes(id);
+}
+
+function toggleVariety(id: any) {
+  if(isSelected(id)){
+    form.value.variety_ids = form.value.variety_ids.filter(i => i !== id);
+  }else{
+    form.value.variety_ids.push(id);
+  }
+}
+
 async function submitCrop() {
   if (!authStore.isAuthenticated) { router.push(localePath('/login')); return; }
   isLoading.value = true;
   try {
-    await apiFetch('/api/crops/', { method: 'POST', body: form.value });
+    /*for (const variety_id of form.value.variety_ids) {
+      await apiFetch('/api/crops/', { method: 'POST', body: { name: form.value.name, variety_id }});
+    }*/
+    
+    await apiFetch('/api/crops/', { method: 'POST', body: { name: form.value.name, variety_ids: form.value.variety_ids }});
+    
     showNotification(t('success_save'), 'success');
-    form.value = { name: '', variety_id: '' };
+    form.value = { name: '', variety_ids: [] };
     setTimeout(() => router.push(localePath('/farmer/crops')), 2000);
   } catch (err) {
     showNotification(t('error_save'), 'error');

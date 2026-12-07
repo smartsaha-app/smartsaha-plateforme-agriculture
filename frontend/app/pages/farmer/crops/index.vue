@@ -86,10 +86,25 @@
 
               <!-- Variety -->
               <td class="px-6 py-4">
-                <span class="inline-flex items-center gap-1 px-2.5 py-1 bg-gray-50 border border-gray-100 rounded-lg text-[10px] font-bold text-gray-500 uppercase tracking-wide">
-                  <i class="bx bx-category text-xs"></i>
-                  {{ crop.variety?.name || 'Standard' }}
-                </span>
+                <div class="flex flex-wrap gap-1.5">
+                  <span
+                    v-for="v in crop.varieties"
+                    :key="v.id"
+                    class="inline-flex items-center gap-1 px-2.5 py-1 bg-gray-50 border border-gray-100 rounded-lg text-[10px] font-bold text-gray-500 uppercase tracking-wide"
+                  >
+                    <i class="bx bx-category text-xs"></i>
+                    {{ v.name }}
+                  </span>
+
+                  <!-- No variety -->
+                  <span
+                    v-if="!crop.varieties?.length"
+                    class="inline-flex items-center gap-1 px-2.5 py-1 bg-gray-50 border border-gray-100 rounded-lg text-[10px] font-bold text-gray-500 uppercase tracking-wide"
+                  >
+                    <i class="bx bx-category text-xs"></i>
+                    Standard
+                  </span>
+                </div>
               </td>
 
               <!-- Date -->
@@ -249,7 +264,7 @@ const filteredCrops = computed(() => {
   const q = search.value.toLowerCase();
   return crops.value.filter(c =>
     c.name?.toLowerCase().includes(q) ||
-    c.variety?.name?.toLowerCase().includes(q)
+    c.varieties?.some((v: any) => v.name?.toLowerCase().includes(q))
   );
 });
 

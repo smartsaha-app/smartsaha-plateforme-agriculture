@@ -28,8 +28,20 @@
       >
         <!-- Badge Avatar / Aperçu -->
         <div class="flex items-center gap-4 pb-6 border-b border-gray-100">
-          <div class="w-16 h-16 rounded-2xl bg-[#edf8f3] text-[#10b481] flex items-center justify-center font-black text-xl shadow-inner border border-[#10b481]/20">
-            {{ userInitials }}
+          <div class="relative group cursor-pointer flex-shrink-0" @click="openFilePicker">
+            <img v-if="photoPreview" :src="photoPreview"
+              class="w-16 h-16 rounded-2xl object-cover border border-[#10b481]/20"
+            />
+            <div v-else class="w-16 h-16 rounded-2xl bg-[#edf8f3] text-[#10b481] flex items-center justify-center font-black text-xl shadow-inner border border-[#10b481]/20">
+              {{ userInitials }}
+            </div>
+
+            <!-- Camera overlay -->
+            <div class="absolute inset-0 rounded-2xl bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+              <i class="bx bx-camera text-white text-xl"></i>
+            </div>
+
+            <input ref="fileInput" type="file" accept="image/*" class="hidden" @change="onPhotoSelected"/>
           </div>
           <div>
             <h2 class="font-bold text-[#112830] text-base">
@@ -155,13 +167,41 @@ const form = ref({
 
 // Calcul automatique des initiales pour la vignette avatar
 const userInitials = computed(() => {
-  return form.value.first_name?.slice(0, 2).toUpperCase();
+  const source = form.value.first_name || form.value.username || "";
+  return source.slice(0, 2).toUpperCase();
 });
+
+///ajout de photo
+const photoFile = ref<File | null>(null);
+const photoPreview = ref("");
+const fileInput = ref<HTMLInputElement | null>(null);
+const openFilePicker = () => fileInput.value?.click();
+const onPhotoSelected = (e: Event) => {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = ""; 
+  if (!file) return;
+  if (!file.type.startsWith("image/")) return;
+  if (file.size > 2 * 1024 * 1024) {
+    alert("Image too large (max 2 MB)");
+    return;
+  }
+  photoFile.value = file;
+  photoPreview.value = URL.createObjectURL(file);
+};
 
 onMounted(async () => {
   if (!authStore.isAuthenticated) {
     router.push(localePath("/login"));
     return;
+  }
+
+  try {
+    const photos: any = await apiFetch("/api/photos/");
+    const list = photos?.results || photos || [];
+    if (list.length) photoPreview.value = list[0].photo;
+  } catch (err) {
+    console.error(err);
   }
   
   try {
@@ -178,10 +218,19 @@ onMounted(async () => {
 const updateProfile = async () => {
   isSubmitting.value = true;
   try {
+    ////Save the profile data
     await apiFetch(`/api/users/${authStore.uuid}/`, {
       method: "PATCH",
       body: form.value,
     });
+
+    ////Upload new photo
+    if (photoFile.value) {
+      const fd = new FormData();
+      fd.append("photo", photoFile.value);
+      await apiFetch("/api/photos/", { method: "POST", body: fd });
+    }
+
     router.push(localePath(`/${props.role}/profil`));
   } catch (err) {
     console.error(err);

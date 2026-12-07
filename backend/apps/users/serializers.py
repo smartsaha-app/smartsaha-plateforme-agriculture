@@ -196,3 +196,11 @@ class FarmerDirectorySerializer(serializers.ModelSerializer):
     def get_location(self, obj):
         parcel = obj.parcels.first()
         return parcel.get_center() if parcel else None
+
+
+from apps.users.models import Photo
+class PhotoSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Photo
+        fields = ['id', 'photo', 'created_at']
+        read_only_fields = ['created_at']

@@ -40,29 +40,17 @@ class StatusCropSerializer(serializers.ModelSerializer):
 # ============================================================
 
 class CropSerializer(serializers.ModelSerializer):
-
-    variety = VarietySerializer(read_only=True)
-
-    variety_id = serializers.PrimaryKeyRelatedField(
+    varieties = VarietySerializer(many=True, read_only=True)
+    variety_ids = serializers.PrimaryKeyRelatedField(
+        source='varieties',
         queryset=Variety.objects.all(),
-        source='variety',
-        write_only=True,
-        required=False
+        many=True,
+        write_only=True
     )
-
-    display_name = serializers.SerializerMethodField()
 
     class Meta:
         model = Crop
-        fields = [
-            'id',
-            'name',
-            'variety',
-            'variety_id',
-            'created_at',
-            'display_name'
-        ]
-        read_only_fields = ['owner']
+        fields = ['id', 'name', 'varieties', 'variety_ids', 'created_at']
 
     @extend_schema_field(OpenApiTypes.STR)
     def get_display_name(self, obj):

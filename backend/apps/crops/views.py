@@ -326,7 +326,7 @@ class CropViewSet(
         return (
             Crop.objects
             .filter(owner=self.request.user)
-            .select_related("variety")
+            .prefetch_related("varieties")
         )
 
     def perform_create(
@@ -452,12 +452,8 @@ class ParcelCropViewSet(
 
         return (
             queryset
-            .select_related(
-                "parcel",
-                "crop",
-                "crop__variety",
-                "status"
-            )
+            .select_related("parcel", "crop", "status")
+            .prefetch_related("crop__varieties")
         )
 
     # ========================================================

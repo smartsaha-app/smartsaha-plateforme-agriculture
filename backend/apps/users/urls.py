@@ -7,6 +7,7 @@ from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 
 from apps.users.views import (
+    PhotoViewSet,
     UserViewSet,
     SignupView,
     LoginView,
@@ -25,6 +26,7 @@ from apps.users.views import (
 router = DefaultRouter()
 router.register(r'users', UserViewSet, basename='user')
 router.register(r'discovery-farmers', FarmerDirectoryViewSet, basename='discovery-farmers')
+router.register('photos', PhotoViewSet, basename='photo')
 
 urlpatterns = [
     # CRUD profils
