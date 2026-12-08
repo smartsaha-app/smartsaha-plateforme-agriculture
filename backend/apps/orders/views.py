@@ -228,8 +228,10 @@ class ReviewViewSet(viewsets.ModelViewSet):
         order_item = serializer.validated_data['order_item']
         if order_item.order.buyer != self.request.user:
             raise serializers.ValidationError("Vous ne pouvez noter que les produits que vous avez achetés.")
-        
+        if order_item.order.status != 'DELIVERED':
+            raise serializers.ValidationError("Vous pouvez noter un produit uniquement après la livraison.")
+
         serializer.save(
-            reviewer=self.request.user,
-            reviewee=order_item.seller
-        )
+        reviewer=self.request.user,
+        reviewee=order_item.seller
+    )

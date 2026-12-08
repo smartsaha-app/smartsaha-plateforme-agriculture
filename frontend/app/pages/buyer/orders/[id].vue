@@ -127,11 +127,19 @@
                     <span>{{ $t('buyerOrdersId.p0ArUnit', { p0: item.price }) }}</span>
                   </div>
                 </div>
+
+                <!-- Review popup -->
                 <div v-if="orderDetail.status === 'DELIVERED'" class="flex items-center flex-shrink-0">
-                  <button class="px-3 py-1.5 bg-emerald-50 text-[#10b481] rounded-xl text-[9px] font-black uppercase tracking-widest hover:bg-[#10b481] hover:text-white transition-all border border-emerald-100">
+                  <span v-if="reviewedItems.has(String(item.id))"
+                    class="px-3 py-1.5 bg-gray-50 text-gray-400 rounded-xl text-[9px] font-black uppercase tracking-widest">
+                    {{ $t('buyer.reviewed') }}
+                  </span>
+                  <button v-else type="button" @click="openReview(item)"
+                    class="px-3 py-1.5 bg-emerald-50 text-[#10b481] rounded-xl text-[9px] font-black uppercase tracking-widest hover:bg-[#10b481] hover:text-white transition-all border border-emerald-100">
                     {{ $t('buyer.giveReview') }}
                   </button>
                 </div>
+
               </div>
             </div>
           </div>
@@ -154,7 +162,8 @@
             </NuxtLink>
 
             <!-- Cancel button-->
-            <button :disabled="cancelling" @click="cancelOrder" class="flex-shrink-0 px-5 py-2.5 bg-[#112830] text-white rounded-xl font-bold text-xs uppercase tracking-widest hover:bg-[#EF4444] transition-all shadow-sm flex items-center gap-2">
+            <button type="button" :disabled="cancelling" @click="cancelOrder"
+              class="flex-shrink-0 px-5 py-2.5 bg-[#112830] text-white rounded-xl font-bold text-xs uppercase tracking-widest hover:bg-[#EF4444] transition-all shadow-sm flex items-center gap-2 disabled:opacity-50">
               <i class="bx bx-x-circle"></i> {{ $t('buyer.cancelOrder') }}
             </button>
           </div>
@@ -246,6 +255,40 @@
       </div>
     </template>
 
+    <!-- ===== REVIEW MODAL ===== -->
+    <div v-if="reviewModal.open"
+      class="fixed inset-0 z-[100] bg-black/40 flex items-center justify-center p-4"
+      @click.self="closeReview">
+      <div class="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-5">
+        <h3 class="text-base font-black text-[#112830]">{{ $t('buyer.giveReview') }}</h3>
+
+        <div class="flex items-center gap-1">
+          <button v-for="n in 5" :key="n" type="button" @click="reviewModal.rating = n">
+            <i class="bx text-3xl transition-colors"
+              :class="n <= reviewModal.rating ? 'bxs-star text-amber-400' : 'bx-star text-gray-300'"></i>
+          </button>
+        </div>
+
+        <textarea v-model="reviewModal.comment" rows="4"
+          :placeholder="$t('buyer.reviewPlaceholder')"
+          class="w-full border border-gray-200 rounded-xl p-3 text-sm focus:outline-none focus:border-[#10b481]"></textarea>
+
+        <p v-if="reviewModal.error" class="text-xs font-bold text-rose-500">{{ reviewModal.error }}</p>
+
+        <div class="flex justify-end gap-2">
+          <button type="button" @click="closeReview"
+            class="px-4 py-2 rounded-xl text-xs font-bold text-gray-500 hover:bg-gray-50">
+            {{ $t('common.cancel') }}
+          </button>
+          <button type="button" @click="submitReview"
+            :disabled="reviewModal.rating === 0 || reviewModal.submitting"
+            class="px-4 py-2 rounded-xl text-xs font-bold bg-[#10b481] text-white hover:bg-emerald-400 disabled:opacity-50">
+            {{ $t('common.submit') }}
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- ===== CONFIRM MODAL ===== -->
     <div v-if="showConfirmModal" class="fixed inset-0 z-[100] flex items-center justify-center p-6 backdrop-blur-sm bg-black/20">
       <div class="bg-white w-full max-w-sm rounded-2xl p-8 shadow-2xl space-y-5 border border-gray-100">
@@ -288,13 +331,13 @@
 </template>
 
 <script setup lang="ts">
-const { t: tr } = useI18n()
+const { t } = useI18n()
+
 import { ref, computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { useMarketplace } from '~/composables/useMarketplace';
 const localePath = useLocalePath()
 
-const { t } = useI18n();
 definePageMeta({ layout: 'dashboard' });
 
 const route = useRoute();
@@ -303,42 +346,40 @@ const { orderDetail, loading, error, fetchOrderDetail, updateOrderStatus } = use
 const showConfirmModal = ref(false);
 const toast = ref({ visible: false, message: '', type: 'success' as 'success' | 'error' });
 
-
 ///Canceling order function
 const cancelling = ref(false);
 async function cancelOrder() {
-  if(!confirm('Cancel order?')) return;
-  cancelling.value = true;
-  try{
-    await updateOrderStatus(orderDetail.value.id, 'CANCELLED');
-    await fetchOrderDetail(route.params.id as string); //refresh the status
-    showToast('Order cancelled');
-  }catch{
-    showToast(t('buyer.errorOccured'), 'error');
-  }finally{
-    cancelling.value = false;
+  if (!orderDetail.value) return
+  if (!confirm(t('buyer.cancelOrderConfirm'))) return
+  cancelling.value = true
+  try {
+    await updateOrderStatus(orderDetail.value.id, 'CANCELLED')
+    await fetchOrderDetail(route.params.id as string)
+    showToast(t('buyer.orderCancelled'))
+  } catch {
+    showToast(t('buyer.errorOccurred'), 'error')
+  } finally {
+    cancelling.value = false
   }
 }
-
-onMounted(() => {
-  if (route.params.id) fetchOrderDetail(route.params.id as string);
-});
 
 function showToast(message: string, type: 'success' | 'error' = 'success') {
   toast.value = { visible: true, message, type };
   setTimeout(() => (toast.value.visible = false), 3000);
 }
 
-function printPage() { if (process.client) window.print(); }
+function printPage() { if (import.meta.client) window.print(); }
 function openConfirmModal() { showConfirmModal.value = true; }
 
 async function handleConfirmReceipt() {
+  if (!orderDetail.value) return
   try {
-    await updateOrderStatus(orderDetail.value.id, 'DELIVERED');
-    showConfirmModal.value = false;
-    showToast(t('buyer.orderConfirmedToast'));
+    await updateOrderStatus(orderDetail.value.id, 'DELIVERED')
+    await fetchOrderDetail(route.params.id as string)
+    showConfirmModal.value = false
+    showToast(t('buyer.orderConfirmedToast'))
   } catch {
-    showToast(t('buyer.errorOccurred'), 'error');
+    showToast(t('buyer.errorOccurred'), 'error')
   }
 }
 
@@ -357,8 +398,8 @@ const formatDate = (d?: string) => {
 
 const getStatusLabel = (status?: string) => {
   const map: Record<string, string> = {
-    PENDING: tr('dashboard.statusPending'), PAID: tr('seller.statusPaid'), ESCROWED: tr('seller.statusPaid'), RELEASED: tr('seller.statusPaid'), CONFIRMED: tr('seller.statusConfirmed'),
-    SHIPPED: tr('seller.statusShipped'), DELIVERED: tr('buyer.stepDelivered'), CANCELLED: tr('dashboard.statusCancelled'),
+    PENDING: t('dashboard.statusPending'), PAID: t('seller.statusPaid'), ESCROWED: t('seller.statusPaid'), RELEASED: t('seller.statusPaid'), CONFIRMED: t('seller.statusConfirmed'),
+    SHIPPED: t('seller.statusShipped'), DELIVERED: t('buyer.stepDelivered'), CANCELLED: t('dashboard.statusCancelled'),
   };
   return map[status || ''] || status || '';
 };
@@ -391,6 +432,95 @@ function getProgressWidth(current: string) {
   const order = ['PENDING', 'PAID', 'CONFIRMED', 'SHIPPED', 'DELIVERED'];
   const idx = order.indexOf(current);
   return idx === -1 ? 0 : (idx / (order.length - 1)) * 100;
+}
+
+///REVIEW
+const runtimeConfig = useRuntimeConfig()
+
+// IDs des OrderItem déjà notés
+const reviewedItems = ref<Set<string>>(new Set())
+
+const reviewModal = ref({
+  open: false,
+  target: null as any,
+  rating: 0,
+  comment: '',
+  submitting: false,
+  error: '',
+})
+
+function markReviewed(orderItemId: string) {
+  reviewedItems.value = new Set([...reviewedItems.value, orderItemId])
+}
+
+// Charger les avis déjà donnés par l'utilisateur
+async function loadMyReviews() {
+  try {
+    const res: any = await $fetch(`${runtimeConfig.public.apiBase}/api/orders/reviews/`, {
+      credentials: 'include',
+    })
+    const list = Array.isArray(res) ? res : (res?.results ?? [])
+    reviewedItems.value = new Set(list.map((r: any) => String(r.order_item)))
+  } catch { /* silencieux */ }
+}
+
+onMounted(() => {
+  if (route.params.id) {
+    fetchOrderDetail(route.params.id as string)
+    loadMyReviews()
+  }
+})
+
+function openReview(target: any) {
+  reviewModal.value = { open: true, target, rating: 0, comment: '', submitting: false, error: '' }
+}
+
+function closeReview() {
+  reviewModal.value.open = false
+}
+
+function extractError(err: any): string {
+  const d = err?.data
+  if (!d) return err?.message || 'Error'
+  if (typeof d === 'string') return `Server error (${err?.statusCode ?? '?'})`
+  if (d.detail) return d.detail
+  if (d.error) return d.error
+  if (Array.isArray(d.non_field_errors)) return d.non_field_errors[0]
+  if (Array.isArray(d)) return String(d[0])
+  const first: any = Object.values(d)[0]
+  return Array.isArray(first) ? first[0] : String(first)
+}
+
+async function submitReview() {
+  const m = reviewModal.value
+  if (m.rating === 0 || m.submitting || !m.target) return
+  const orderItemId = String(m.target.id ?? '')
+  if (!orderItemId) { m.error = 'Article introuvable'; return }
+
+  m.submitting = true
+  m.error = ''
+  try {
+    await $fetch(`${runtimeConfig.public.apiBase}/api/orders/reviews/`, {
+      method: 'POST',
+      credentials: 'include',
+      body: {
+        order_item: m.target.id,
+        rating: m.rating,
+        comment: m.comment.trim(),
+      },
+    })
+    markReviewed(orderItemId)
+    closeReview()
+    showToast(t('buyer.reviewThanks'))
+  } catch (err: any) {
+    const msg = extractError(err)
+    if (String(msg).toLowerCase().includes('already exists')) {
+      markReviewed(orderItemId)
+    }
+    m.error = msg
+  } finally {
+    m.submitting = false
+  }
 }
 </script>
 

@@ -71,7 +71,7 @@
       </div>
 
       <!-- Reset -->
-      <button v-if="searchQuery || selectedCategory || sortBy" @click="resetFilters"
+      <button v-if="searchQuery || selectedCategory || sortBy || minPrice !== '' || maxPrice !== ''" @click="resetFilters"
         class="flex items-center gap-1 px-3 py-2.5 rounded-xl bg-rose-50 border border-rose-100 text-rose-500 text-xs font-bold hover:bg-rose-100 transition-colors flex-shrink-0">
         <i class="bx bx-x-circle text-sm"></i>
         {{ $t('seller.reset') }}
@@ -121,11 +121,28 @@
 
         <!-- Content -->
         <div class="p-4 flex-1 flex flex-col gap-3">
-          <div @click="navigateTo(localePath(`/buyer/products/${product.id}`))" class="cursor-pointer space-y-0.5">
-            <p class="text-[9px] font-black text-gray-400 uppercase tracking-widest">{{ product.category_name || 'Général' }}</p>
-            <h3 class="text-sm font-black text-[#112830] group-hover:text-[#10b481] transition-colors line-clamp-2 leading-tight">
-              {{ product.name }}
-            </h3>
+          <div class="space-y-0.5 min-w-0">
+            <p class="text-[9px] font-black text-gray-400 uppercase tracking-widest">
+              {{ product.category_name || 'Général' }}
+            </p>
+            <div class="flex items-start justify-between gap-2">
+              <h3
+                @click="navigateTo(localePath(`/buyer/products/${product.id}`))"
+                class="flex-1 min-w-0 cursor-pointer text-sm font-black text-[#112830] group-hover:text-[#10b481] transition-colors line-clamp-2 leading-tight"
+              >
+                {{ product.name }}
+              </h3>
+              <button
+                type="button"
+                @click.stop.prevent="toggleFavorite(product)"
+                :aria-label="isFavorite(product.id) ? 'Remove from favorites' : 'Add to favorites'"
+                :aria-pressed="isFavorite(product.id)"
+                class="shrink-0 -mt-0.5 p-0.5 transition-all active:scale-90"
+                :class="isFavorite(product.id) ? 'text-red-500' : 'text-gray-400 hover:text-red-500'"
+              >
+                <i :class="isFavorite(product.id) ? 'bx bxs-heart' : 'bx bx-heart'" class="text-lg block"></i>
+              </button>
+            </div>
           </div>
 
           <div class="flex items-center justify-between mt-auto pt-3 border-t border-gray-50">
@@ -165,6 +182,7 @@ const maxPrice = ref<number | ''>('');
 const { t: tr } = useI18n()
 import { ref, computed, onMounted } from 'vue';
 import { useMarketplace } from '~/composables/useMarketplace';
+import { useApi } from '~/composables/useApi';
 const localePath = useLocalePath()
 
 const { t } = useI18n();
@@ -177,6 +195,20 @@ const selectedCategory = ref<number | null>(null);
 const sortBy           = ref('');
 const addingId         = ref<number | null>(null);
 const toast = ref({ visible: false, message: '' });
+
+//FAVORITES
+const { apiFetch } = useApi();
+const favoriteIds = ref<Set<string>>(new Set());
+const togglingIds = new Set<string>(); // only guards double clicks
+
+const favKey = (id: any) => String(id);
+const isFavorite = (id: any) => favoriteIds.value.has(favKey(id));
+
+function setFavorite(key: string, value: boolean) {
+  const next = new Set(favoriteIds.value);
+  value ? next.add(key) : next.delete(key);
+  favoriteIds.value = next;
+}
 
 // Catégorie sélectionnée → nom pour filtrer côté client
 const selectedCategoryName = computed(() => {
@@ -238,8 +270,49 @@ function showToast(msg: string) {
   setTimeout(() => (toast.value.visible = false), 2500);
 }
 
+
+/////////Function favorites
+async function fetchFavorites() {
+  try {
+    const res: any = await apiFetch('/api/favorites/');
+    const list = Array.isArray(res) ? res : (res?.results ?? []);
+    favoriteIds.value = new Set(
+      list.map((f: any) => {
+        const p = f.product;
+        return favKey(p !== null && typeof p === 'object' ? p.id : (p ?? f.product_id));
+      })
+    );
+  } catch (err) {
+    console.error('Fetch favorites failed', err);
+  }
+}
+
+async function toggleFavorite(product: any) {
+  const key = favKey(product.id);
+  if (togglingIds.has(key)) return;
+  togglingIds.add(key);
+
+  const wasFavorite = favoriteIds.value.has(key);
+  setFavorite(key, !wasFavorite); // optimistic update
+
+  try {
+    const res: any = await apiFetch('/api/favorites/toggle/', {
+      method: 'POST',
+      body: { product: product.id },
+    });
+    // Only trust the server if it actually returned a boolean
+    const server = res?.is_favorite ?? res?.is_favorited ?? res?.favorited;
+    if (typeof server === 'boolean') setFavorite(key, server);
+  } catch (err) {
+    setFavorite(key, wasFavorite); // rollback
+    console.error('Toggle favorite failed', err);
+  } finally {
+    togglingIds.delete(key);
+  }
+}
+
 onMounted(async () => {
-  await Promise.all([fetchProducts(), fetchCategories(), fetchCart()]);
+  await Promise.all([fetchProducts(), fetchCategories(), fetchCart(), fetchFavorites()]);
 });
 
 async function handleAdd(product: any) {

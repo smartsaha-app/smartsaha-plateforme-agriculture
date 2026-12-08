@@ -6,8 +6,8 @@ Serializers pour l'authentification et les profils utilisateurs.
 from django.db.models import Q
 from rest_framework import serializers
 from drf_spectacular.utils import extend_schema_field, OpenApiTypes
-from apps.users.models import User
-
+from apps.users.models import User, Photo, Favorite
+from apps.catalogue.models import Product
 
 class UserSerializer(serializers.ModelSerializer):
     """Serializer complet — lecture/écriture du profil utilisateur."""
@@ -198,9 +198,43 @@ class FarmerDirectorySerializer(serializers.ModelSerializer):
         return parcel.get_center() if parcel else None
 
 
-from apps.users.models import Photo
+
 class PhotoSerializer(serializers.ModelSerializer):
     class Meta:
         model = Photo
         fields = ['id', 'photo', 'created_at']
         read_only_fields = ['created_at']
+
+class FavoriteSerializer(serializers.ModelSerializer):
+    product = serializers.PrimaryKeyRelatedField(queryset=Product.objects.all())
+    product_detail = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Favorite
+        fields = ['id', 'product', 'product_detail']
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_product_detail(self, obj):
+        p = obj.product
+        request = self.context.get('request')
+
+        image_file = getattr(p, 'image', None) or getattr(p, 'main_image', None)
+        if not image_file and hasattr(p, 'images'):
+            first = p.images.first()
+            image_file = getattr(first, 'image', None) if first else None
+
+        image_url = None
+        if image_file:
+            try:
+                image_url = image_file.url
+                if request:
+                    image_url = request.build_absolute_uri(image_url)
+            except ValueError:
+                image_url = None
+
+        return {
+            'id': str(p.pk),
+            'name': getattr(p, 'name', None) or getattr(p, 'title', None) or str(p),
+            'price': str(p.price) if getattr(p, 'price', None) is not None else None,
+            'image': image_url,
+        }

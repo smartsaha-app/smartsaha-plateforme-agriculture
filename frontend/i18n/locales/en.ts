@@ -818,9 +818,11 @@ export default {
     trackOrder: "Track my order",
     backToShop: "Back to shop",
     cancelOrder: "Cancel order",
-    cancelOrderConfirm: "Are you sure you want to cancel this order?"
-
+    cancelOrderConfirm: "Are you sure you want to cancel this order?",
+    reviewPlaceholder: "Write your review (optional)",
+    reviewThanks: "Thank you for your review!"
   },
+
   invitations: {
     title: "My Invitations & Requests",
     subtitle: "Manage your received invitations and sent membership requests.",
@@ -1580,6 +1582,8 @@ export default {
 
   // ---- Texts extracted from components ----
   common: {
+    cancel: "Cancel",
+    submit: "Submit",
     networkError: "Network error",
     owner: "Owner",
     breadcrumb: "Breadcrumb",

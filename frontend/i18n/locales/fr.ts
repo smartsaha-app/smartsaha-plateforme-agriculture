@@ -747,6 +747,9 @@ export default {
     }
   },
   buyer: {
+    reviewThanks: "Merci pour votre avis!",
+    cancelOrder: "Annuler la commande",
+    reviewPlaceholder: "Écrivez votre avis (facultatif)",
     paymentFormInvalid: "Veuillez vérifier les informations de paiement.",
     dashboardTitle: "Espace Acheteur",
     dashboardDesc: "Consulter les derniers mise à jours de vos activités.",
@@ -1588,6 +1591,8 @@ export default {
 
   // ---- Textes extraits des composants ----
   common: {
+    cancel: "Annuler",
+    submit: "Envoyer",
     networkError: "Erreur réseau",
     owner: "Propriétaire",
     breadcrumb: "Fil d'Ariane",

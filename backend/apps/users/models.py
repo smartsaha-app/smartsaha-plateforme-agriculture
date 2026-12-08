@@ -8,9 +8,9 @@ On peut ajouter ici des méthodes métier sans toucher à SmartSaha.
 # Obsolete SmartSaha.models imports removed.
 
 from django.db import models
+from django.core.validators import MinValueValidator, MaxValueValidator
 from django.contrib.auth.models import AbstractUser
 import uuid
-
 
 # class User(_SmartSahaUser):
 #     """
@@ -165,3 +165,24 @@ class Photo(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+
+#favorites user
+class Favorite(models.Model):
+    user = models.ForeignKey(
+        'users.User',
+        on_delete=models.CASCADE,
+        related_name='favorites'
+    )
+    product = models.ForeignKey(
+        'catalogue.Product',
+        on_delete=models.CASCADE,
+        related_name='favorited_by'
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'product'],
+                name='unique_user_product_favorite'
+            )
+        ]

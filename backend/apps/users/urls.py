@@ -5,9 +5,11 @@ URLs de l'app users : CRUD profils + auth endpoints.
 """
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
+from apps.users.views import PhotoViewSet, FavoriteViewSet
 
 from apps.users.views import (
     PhotoViewSet,
+    FavoriteViewSet,
     UserViewSet,
     SignupView,
     LoginView,
@@ -27,6 +29,7 @@ router = DefaultRouter()
 router.register(r'users', UserViewSet, basename='user')
 router.register(r'discovery-farmers', FarmerDirectoryViewSet, basename='discovery-farmers')
 router.register('photos', PhotoViewSet, basename='photo')
+router.register(r'favorites', FavoriteViewSet, basename='favorite')
 
 urlpatterns = [
     # CRUD profils

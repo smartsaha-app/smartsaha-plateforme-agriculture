@@ -7,16 +7,39 @@
         class="md:col-span-4 bg-white rounded-2xl p-6 border border-gray-200/80 shadow-sm flex flex-col items-center text-center space-y-5 transition-all duration-300"
         :class="isLoaded ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'"
       >
-        <!-- Avatar simple -->
-        <div class="relative">
-          <div class="w-16 h-16 rounded-2xl bg-[#edf8f3] text-[#10b481] flex items-center justify-center font-black text-xl shadow-inner border border-[#10b481]/20">
-            <span class="text-2xl font-bold tracking-wider">
-              {{ user?.first_name?.slice(0, 2).toUpperCase() || '?' }}
-            </span>
+        <!-- Avatar simple with upload -->
+        <div class="flex flex-col items-center gap-2">
+          <div class="relative group cursor-pointer" @click="fileInput?.click()">
+            <img
+              v-if="photoPreview"
+              :src="photoPreview"
+              class="w-16 h-16 rounded-2xl object-cover border border-[#10b481]/20"
+            />
+            <div
+              v-else
+              class="w-16 h-16 rounded-2xl bg-[#edf8f3] text-[#10b481] flex items-center justify-center font-black text-xl shadow-inner border border-[#10b481]/20"
+            >
+              <span class="text-2xl font-bold tracking-wider">
+                {{ user?.first_name?.slice(0, 2).toUpperCase() || '?' }}
+              </span>
+            </div>
+
+            <!-- Camera overlay -->
+            <div class="absolute inset-0 rounded-2xl bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity"
+                :class="{ 'opacity-100': uploadingPhoto }">
+              <i v-if="!uploadingPhoto" class="bx bx-camera text-white text-xl"></i>
+              <i v-else class="bx bx-loader-alt animate-spin text-white text-xl"></i>
+            </div>
+
+            <!-- Verified badge (unchanged) -->
+            <div class="absolute -bottom-1 -right-1 bg-white text-[#10b481] p-1 rounded-full border border-gray-200 shadow-sm" :title="$t('sharedProfileProfilemain.verifiedAccount')">
+              <i class="bx bx-check-circle text-base block"></i>
+            </div>
+
+            <input ref="fileInput" type="file" accept="image/*" class="hidden" @change="onPhotoSelected" />
           </div>
-          <div class="absolute -bottom-1 -right-1 bg-white text-[#10b481] p-1 rounded-full border border-gray-200 shadow-sm" :title="$t('sharedProfileProfilemain.verifiedAccount')">
-            <i class="bx bx-check-circle text-base block"></i>
-          </div>
+
+          <p v-if="photoError" class="text-[11px] text-red-500 font-bold">{{ photoError }}</p>
         </div>
 
         <!-- Infos de base -->
@@ -379,6 +402,12 @@ const t = (key: string) => nuxtT(`dashboard.${key}`);
 const user = ref<any>(null);
 const isLoaded = ref(false);
 
+///pdp
+const photoPreview = ref('');
+const fileInput = ref<HTMLInputElement | null>(null);
+const uploadingPhoto = ref(false);
+const photoError = ref('');
+
 // ── Modale Édition Profil ────────────────────────────
 const showProfileModal = ref(false);
 const loadingProfile = ref(false);
@@ -389,6 +418,34 @@ const editForm = reactive({
   last_name: '',
   email: ''
 });
+///Selection pfp
+const onPhotoSelected = async (e: Event) => {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file || !file.type.startsWith('image/')) return;
+
+  if (file.size > 2 * 1024 * 1024) {
+    photoError.value = 'Image too large (max 2 MB)';
+    return;
+  }
+
+  photoError.value = '';
+  uploadingPhoto.value = true;
+  const previous = photoPreview.value;
+  photoPreview.value = URL.createObjectURL(file);
+
+  try {
+    const fd = new FormData();
+    fd.append('photo', file);
+    await apiFetch('/api/photos/', { method: 'POST', body: fd });
+  } catch (err: any) {
+    photoPreview.value = previous; // rollback on failure
+    photoError.value = err?.data?.error || 'Upload failed';
+  } finally {
+    uploadingPhoto.value = false;
+  }
+};
 
 const openProfileModal = () => {
   editForm.first_name = user.value?.first_name || '';
@@ -497,6 +554,14 @@ onMounted(async () => {
     return;
   }
   
+  try {
+    const photos: any = await apiFetch('/api/photos/');
+    const list = photos?.results || photos || [];
+    if (list.length) photoPreview.value = list[0].photo;
+  } catch (err) {
+    console.error(err);
+  }
+
   try {
     const data: any = await apiFetch(`/api/users/${authStore.uuid}/`);
     user.value = {

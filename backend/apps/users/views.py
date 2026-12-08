@@ -12,10 +12,12 @@ from django.core.cache import cache
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
 from rest_framework import generics, status, viewsets, permissions, filters
+from rest_framework.decorators import action
 from rest_framework.authtoken.models import Token
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework.parsers import MultiPartParser, FormParser
 import threading
 import logging
 
@@ -25,10 +27,11 @@ logger = logging.getLogger(__name__)
 from drf_spectacular.utils import extend_schema, extend_schema_view, OpenApiParameter, OpenApiTypes
 
 from apps.core.mixins import BaseModelViewSet, CacheInvalidationMixin
-from apps.users.models import User
+from apps.users.models import User, Photo, Favorite
 from apps.users.serializers import (
     UserSerializer, UserSignupSerializer, UserLoginSerializer,
-    FarmerDirectorySerializer, MobileSignupSerializer
+    FarmerDirectorySerializer, MobileSignupSerializer,
+    PhotoSerializer, FavoriteSerializer,
 )
 
 from google.oauth2 import id_token
@@ -723,8 +726,8 @@ class FarmerDirectoryViewSet(viewsets.ReadOnlyModelViewSet):
         )
 
 
-from rest_framework import viewsets, permissions
-from rest_framework.parsers import MultiPartParser, FormParser
+
+#PFP photo upload
 class PhotoViewSet(viewsets.ModelViewSet):
     serializer_class = PhotoSerializer
     permission_classes = [permissions.IsAuthenticated]
@@ -735,3 +738,35 @@ class PhotoViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
+
+
+#favorites
+class FavoriteViewSet(viewsets.ModelViewSet):
+    serializer_class = FavoriteSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    http_method_names = ['get', 'post', 'delete', 'head', 'options']
+    pagination_class = None
+
+    def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return Favorite.objects.none()
+        return (
+            Favorite.objects
+            .filter(user=self.request.user)
+            .select_related('product')
+            .order_by('-id')
+        )
+
+    @action(detail=False, methods=['post'], url_path='toggle')
+    def toggle(self, request):
+        product_id = request.data.get('product')
+        if not product_id:
+            return Response({'error': 'product requis'}, status=status.HTTP_400_BAD_REQUEST)
+
+        fav = Favorite.objects.filter(user=request.user, product_id=product_id).first()
+        if fav:
+            fav.delete()
+            return Response({'is_favorite': False}, status=status.HTTP_200_OK)
+
+        Favorite.objects.create(user=request.user, product_id=product_id)
+        return Response({'is_favorite': True}, status=status.HTTP_201_CREATED)
