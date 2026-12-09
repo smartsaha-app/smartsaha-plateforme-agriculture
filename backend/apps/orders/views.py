@@ -7,6 +7,7 @@ from apps.orders.serializers import (
     CartSerializer, CartItemSerializer, OrderSerializer, ReviewSerializer
 )
 from django.db import transaction
+from django.db.models import Avg, Count
 from decimal import Decimal, ROUND_HALF_UP
 import uuid
 import datetime
@@ -235,3 +236,30 @@ class ReviewViewSet(viewsets.ModelViewSet):
         reviewer=self.request.user,
         reviewee=order_item.seller
     )
+        
+    #modification
+    @action(
+        detail=False,
+        methods=['get'],
+        url_path='for-product',
+        permission_classes=[permissions.AllowAny],
+    )
+    def for_product(self, request):
+        """Public: average, count and latest reviews of a product."""
+        product_id = request.query_params.get('product')
+        if not product_id:
+            return Response({'error': 'Paramètre "product" requis'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            limit = max(1, min(int(request.query_params.get('limit', 3)), 50))
+        except ValueError:
+            limit = 3
+
+        qs = Review.objects.filter(order_item__product_id=product_id).select_related('reviewer', 'order_item')
+        stats = qs.aggregate(average=Avg('rating'), count=Count('id'))
+
+        return Response({
+            'average': round(stats['average'], 1) if stats['average'] else 0,
+            'count': stats['count'],
+            'reviews': ReviewSerializer(qs[:limit], many=True, context={'request': request}).data,
+        })

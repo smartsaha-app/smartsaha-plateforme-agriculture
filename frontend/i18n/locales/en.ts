@@ -820,7 +820,9 @@ export default {
     cancelOrder: "Cancel order",
     cancelOrderConfirm: "Are you sure you want to cancel this order?",
     reviewPlaceholder: "Write your review (optional)",
-    reviewThanks: "Thank you for your review!"
+    reviewThanks: "Thank you for your review!",
+    favoritesTitle: "Favorites",
+    favorites: "Favorites"
   },
 
   invitations: {

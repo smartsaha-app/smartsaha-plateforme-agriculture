@@ -49,6 +49,7 @@ INSTALLED_APPS = [
     'apps.messaging',
     'apps.payments',
     'apps.notifications',
+    'apps.tenders',
 ]
 
 # ── CORS ──────────────────────────────────────────────

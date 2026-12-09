@@ -748,6 +748,8 @@ export default {
   },
   buyer: {
     reviewThanks: "Merci pour votre avis!",
+    favoritesTitle: "Favoris",
+    favorites: "Favoris",
     cancelOrder: "Annuler la commande",
     reviewPlaceholder: "Écrivez votre avis (facultatif)",
     paymentFormInvalid: "Veuillez vérifier les informations de paiement.",

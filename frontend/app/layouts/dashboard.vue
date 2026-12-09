@@ -95,11 +95,23 @@
           </div>
         </ClientOnly>
 
-        <!-- Icône Messages (Acheteur et Vendeur) -->
+        <!-- Icône Favorites (Acheteur uniquement) -->
+        <ClientOnly>
+          <router-link
+            v-if="activeSpace === 'buyer'"
+            :to="localePath('/buyer/favorites')"
+            class="relative p-2 text-gray-700 hover:text-[#10b481] transition-colors flex items-center justify-center"
+            :aria-label="t('notifications.favorites')"
+          >
+            <i class="bx bx-heart text-[1.6rem]"></i>
+          </router-link>
+        </ClientOnly>
+
+        <!-- Icône Messages (Acheteur, Vendeur et Agriculteur) -->
         <ClientOnly>
           <button
-            v-if="activeSpace === 'buyer' || activeSpace === 'seller'"
-            @click="router.push(localePath(activeSpace === 'buyer' ? '/buyer/inbox' : '/seller/inbox'))"
+            v-if="['buyer', 'seller', 'agriculture'].includes(activeSpace)"
+            @click="router.push(localePath(`/${rolePath}/inbox`))"
             class="relative p-2 text-gray-700 hover:text-[#10b481] transition-colors flex items-center justify-center"
           >
             <i class="bx bx-message-dots text-[1.6rem]"></i>
@@ -475,6 +487,8 @@ import { useMessaging } from "~/composables/useMessaging";
 import { useNotifications } from "~/composables/useNotifications";
 const localePath = useLocalePath()
 
+const hasMessaging = (space: string) => ['buyer', 'seller', 'agriculture'].includes(space);
+
 // ─── Router & Store & i18n ───────────────────────────────────────────────────
 const router      = useRouter();
 const route       = useRoute();
@@ -687,6 +701,7 @@ const sidebarMenu = computed(() => {
       { to: "/farmer/marketplace/orders",   icon: "bx bx-shopping-bag", label: t("dashboard.orders"), group: "marketplace" },
       { to: "/farmer/marketplace/payments", icon: "bx bx-wallet",       label: t("dashboard.revenue"), group: "marketplace" },
       { to: "/farmer/marketplace/history",  icon: "bx bx-history",      label: t("dashboard.history"), group: "marketplace" },
+      { to: "/farmer/inbox", icon: "bx bx-message-dots", label: t("messaging.inbox"), group: "marketplace", badge: unreadCount.value > 0 ? unreadCount.value : undefined },
 
       { isHeader: true, label: t("dashboard.groupNetwork"), group: "reseau" },
       { to: "/farmer/organisations", icon: "bx bx-buildings", label: t("dashboard.organisations"), group: "reseau" },
@@ -767,7 +782,7 @@ function stopMessagingPoll() {
 
 // Redémarrer le poll quand l'espace actif change vers buyer/seller
 watch(activeSpace, (space) => {
-  if (space === 'buyer' || space === 'seller') {
+  if (hasMessaging(space)) {
     fetchConversations();
     startMessagingPoll();
   } else {
@@ -805,7 +820,7 @@ onMounted(async () => {
   }
 
   // Chargement initial + démarrage du poll pour les espaces avec messagerie
-  if (activeSpace.value === 'buyer' || activeSpace.value === 'seller') {
+  if (hasMessaging(activeSpace.value)) {
     await fetchConversations();
     startMessagingPoll();
   }

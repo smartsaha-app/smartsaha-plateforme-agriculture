@@ -3,10 +3,6 @@
   
       <!-- ===== HEADER ===== -->
       <PageHeader :title="$t('buyer.favoritesTitle')">
-        <template #subtitle>
-          <i class="bx bx-heart"></i>
-          {{ $t('buyer.favoritesDesc') }}
-        </template>
         <template #breadcrumb>
           <NuxtLink :to="localePath('/buyer/dashboard')" class="flex items-center gap-1 hover:text-[#10b481] transition-colors">
             <i class="bx bx-home text-sm"></i>
@@ -39,11 +35,7 @@
       </div>
   
       <!-- Favorites grid -->
-      <div v-else>
-        <p class="text-xs font-bold text-gray-400 mb-4">
-          {{ favorites.length }} {{ $t('buyer.favoritesCount') }}
-        </p>
-  
+      <div v-else>  
         <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
           <div v-for="fav in favorites" :key="fav.id"
             class="bg-white rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition-all overflow-hidden group relative">

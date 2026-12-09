@@ -108,10 +108,14 @@ class OrderSerializer(serializers.ModelSerializer):
         )
 
 class ReviewSerializer(serializers.ModelSerializer):
-    reviewer_name = serializers.CharField(source='reviewer.get_full_name', read_only=True)
+    reviewer_name = serializers.SerializerMethodField()
     product_name = serializers.CharField(source='order_item.product_name', read_only=True)
 
     class Meta:
         model = Review
         fields = ['id', 'order_item', 'product_name', 'reviewer', 'reviewer_name', 'reviewee', 'rating', 'comment', 'created_at']
         read_only_fields = ['reviewer', 'reviewee', 'created_at']
+
+    @extend_schema_field(OpenApiTypes.STR)
+    def get_reviewer_name(self, obj):
+        return obj.reviewer.get_full_name() or obj.reviewer.username

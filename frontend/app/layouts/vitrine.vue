@@ -145,6 +145,7 @@
     >
       <div class="w-10 h-10 bg-white/20 rounded-xl flex items-center justify-center group-hover:rotate-12 transition-transform">
         <i class="bx bx-message-square-detail text-xl"></i>
+        IS IT
       </div>
       <div class="flex flex-col items-start pr-2">
         <span class="text-xs font-black uppercase tracking-widest leading-none mb-1 opacity-80">{{ $t('footer.feedback_badge') }}</span>

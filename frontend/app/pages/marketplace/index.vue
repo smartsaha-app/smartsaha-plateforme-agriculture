@@ -137,7 +137,11 @@
             <div class="relative z-10">
               <h4 class="text-lg font-black leading-tight mb-2">{{ $t('marketplace.becomeASeller') }}</h4>
               <p class="text-white/70 text-xs font-medium mb-4">{{ $t('marketplace.joinOurNetworkOf500CertifiedFarmers') }}</p>
-              <span class="text-[10px] font-black uppercase tracking-widest border-b border-white/30 group-hover:border-white transition-all">{{ $t('marketplace.learnMore') }}</span>
+              <a href="http://localhost:3000/marketplace/login"
+                class="text-[10px] font-black uppercase tracking-widest border-b border-white/30 group-hover:border-white transition-all"
+              >
+                {{ $t('marketplace.learnMore') }}
+              </a>
             </div>
             <i class="bx bx-leaf absolute bottom-[-20%] right-[-10%] text-white/10 text-[8rem] group-hover:scale-110 transition-transform"></i>
           </div>

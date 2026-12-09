@@ -160,6 +160,39 @@
             <p class="text-[8px] font-black text-gray-400 uppercase tracking-widest">{{ t('buyer.fastDelivery') }}</p>
           </div>
         </div>
+
+        <!-- Reviews -->
+        <div class="pt-2 border-t border-gray-100 space-y-2">
+          <div v-if="reviewsLoading" class="text-xs text-gray-400">Loading reviews…</div>
+
+          <template v-else>
+            <div class="flex items-center gap-1.5">
+              <i class="bx bxs-star text-amber-400 text-sm"></i>
+              <template v-if="reviewCount > 0">
+                <span class="text-sm font-black text-[#112830]">{{ averageRating.toFixed(1) }}</span>
+                <span class="text-xs text-gray-400">({{ reviewCount }})</span>
+              </template>
+              <span v-else class="text-xs text-gray-400">No reviews yet</span>
+            </div>
+
+            <ul v-if="reviews.length" class="space-y-2">
+              <li v-for="review in reviews" :key="review.id" class="flex items-start gap-2">
+                <div class="w-7 h-7 rounded-full bg-[#10b481]/10 text-[#10b481] flex items-center justify-center text-[10px] font-bold flex-shrink-0">
+                  {{ review.reviewer_name?.charAt(0).toUpperCase() }}
+                </div>
+                <div class="min-w-0">
+                  <p class="text-xs font-semibold text-[#112830]">
+                    {{ review.reviewer_name }}
+                    <span class="text-amber-400">{{ '★'.repeat(review.rating) }}<span class="text-gray-300">{{ '★'.repeat(5 - review.rating) }}</span></span>
+                  </p>
+                  <p v-if="review.comment" class="text-xs text-gray-500 line-clamp-1">{{ review.comment }}</p>
+                </div>
+              </li>
+            </ul>
+          </template>
+        </div>
+
+
       </div>
     </div>
 
@@ -176,11 +209,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useMarketplace } from '~/composables/useMarketplace';
 import { useApi } from '~/composables/useApi';
 import { useMessaging } from '~/composables/useMessaging';
+
 const localePath = useLocalePath()
 
 const { t } = useI18n();
@@ -243,6 +277,52 @@ async function handleAddToCart() {
     adding.value = false;
   }
 }
+
+
+///reviews listing
+interface Review {
+  id: number
+  reviewer_name: string
+  rating: number
+  comment: string | null
+}
+
+interface ReviewsResponse {
+  average: number
+  count: number
+  reviews: Review[]
+}
+
+const reviews = ref<Review[]>([])
+const averageRating = ref(0)
+const reviewCount = ref(0)
+const reviewsLoading = ref(true)
+
+async function fetchReviews(productId: number | string) {
+  reviewsLoading.value = true
+  try {
+    const data = await apiFetch(
+      `/api/orders/reviews/for-product/?product=${productId}&limit=3`
+    ) as ReviewsResponse
+    reviews.value = data.reviews
+    averageRating.value = data.average
+    reviewCount.value = data.count
+  } catch (e) {
+    console.error('Failed to load reviews', e)
+    reviews.value = []
+    averageRating.value = 0
+    reviewCount.value = 0
+  } finally {
+    reviewsLoading.value = false
+  }
+}
+
+// `product` is the ref loaded in onMounted; fetch reviews once it's available
+watch(
+  () => product.value?.id,
+  (id) => { if (id) fetchReviews(id) },
+  { immediate: true }
+)
 </script>
 
 <style scoped>
