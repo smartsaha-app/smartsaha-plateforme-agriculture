@@ -46,8 +46,11 @@ CORS_ALLOWED_ORIGINS = [
 ]
 
 # ── EMAIL (Utilisation de Resend pour le test local) ──
-EMAIL_BACKEND = 'apps.core.email_backends.ResendEmailBackend'
+#EMAIL_BACKEND = 'apps.core.email_backends.ResendEmailBackend'
 
+# ── EMAIL (dev: print emails in the terminal) ──
+EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+DEFAULT_FROM_EMAIL = 'SmartSaha <noreply@smartsaha.local>'
 
 # ── CELERY ───────────────────────────────────────────
 try:

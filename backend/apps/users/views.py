@@ -195,6 +195,8 @@ class ForgotPasswordView(APIView):
             )
             return Response({'message': 'Code de réinitialisation envoyé par email'}, status=status.HTTP_200_OK)
         except Exception:
+            logger.exception("Échec d'envoi du code de reset pour %s", email)
+            cache.delete(cache_key)
             return Response({'error': "Erreur lors de l'envoi de l'email"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 

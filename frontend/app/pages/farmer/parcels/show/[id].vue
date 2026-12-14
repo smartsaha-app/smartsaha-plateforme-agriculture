@@ -18,6 +18,88 @@
         <span class="text-[#10b481]">{{ parcelData.name || 'Détails' }}</span>
       </template>
     </PageHeader>
+    
+
+    <!-- ===== BOTTOM LAYOUT: GESTION DES PLANTATIONS ===== -->
+    <div class="pb-10">
+      <!-- Gestion des cultures & plantations -->
+      <div class="bg-white rounded-[24px] p-7 shadow-sm border border-gray-100/50">
+        <div class="flex flex-col sm:flex-row justify-between sm:items-center gap-4 mb-6">
+          <div>
+            <h3 class="text-[15px] font-medium text-gray-900">{{ $t('farmerParcelsShowId.cropPlantingManagement') }}</h3>
+            <p class="text-[12px] text-gray-400">{{ $t('farmerParcelsShowId.trackAndManageThisParcelSCropHistory') }}</p>
+          </div>
+          <NuxtLink :to="localePath(`/farmer/parcels/crops/create?parcel=${fieldIdParam}`)" class="flex items-center gap-2 px-5 py-2.5 bg-[#013b28] text-white rounded-xl text-[13px] font-medium hover:bg-[#022c22] transition-colors shadow-sm self-start sm:self-auto">
+            <i class="bx bx-plus text-base"></i>
+            {{ $t('dashboard.newcrop') }}
+          </NuxtLink>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse min-w-[600px]">
+            <thead>
+              <tr class="bg-gray-50/50">
+                <th class="px-5 py-3 text-[10px] font-bold text-gray-400 uppercase tracking-widest border-b border-gray-100">{{ $t('dashboard.crop') }}</th>
+                <th class="px-5 py-3 text-[10px] font-bold text-gray-400 uppercase tracking-widest border-b border-gray-100">{{ $t('farmerParcelsShowId.allocatedArea') }}</th>
+                <th class="px-5 py-3 text-[10px] font-bold text-gray-400 uppercase tracking-widest border-b border-gray-100">{{ $t('dashboard.plantingDate') }}</th>
+                <th class="px-5 py-3 text-[10px] font-bold text-gray-400 uppercase tracking-widest border-b border-gray-100">{{ $t('dashboard.harvestDate') }}</th>
+                <th class="px-5 py-3 text-[10px] font-bold text-gray-400 uppercase tracking-widest border-b border-gray-100">{{ $t('dashboard.status') }}</th>
+                <th class="px-5 py-3 text-[10px] font-bold text-gray-400 uppercase tracking-widest border-b border-gray-100 text-right">{{ $t('dashboard.thactions') }}</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-50/80">
+              <tr v-for="crop in parcelCropsFromFullData" :key="crop.parcel_crop_id" class="hover:bg-gray-50/30 transition-colors">
+                <td class="px-5 py-4">
+                  <div class="flex items-center gap-3">
+                    <div class="w-8 h-8 bg-emerald-50 rounded-lg flex items-center justify-center text-emerald-600 text-sm">
+                      <i class="bx bxs-leaf"></i>
+                    </div>
+                    <span class="text-[13px] font-semibold text-gray-900">{{ crop.crop?.name }}</span>
+                  </div>
+                </td>
+                <td class="px-5 py-4 text-[13px] text-gray-600 font-medium">
+                  {{ crop.area }} m²
+                </td>
+                <td class="px-5 py-4 text-[13px] text-gray-500">
+                  {{ crop.planting_date ? formatDate(crop.planting_date) : 'N/A' }}
+                </td>
+                <td class="px-5 py-4 text-[13px] text-gray-500">
+                  {{ crop.harvest_date ? formatDate(crop.harvest_date) : 'Non planifiée' }}
+                </td>
+                <td class="px-5 py-4">
+                  <span :class="[
+                    'px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider',
+                    crop.status?.toLowerCase() === 'harvested' || crop.status?.toLowerCase() === 'récolté' ? 'bg-gray-100 text-gray-500' :
+                    crop.status?.toLowerCase() === 'active' || crop.status?.toLowerCase() === 'en cours' ? 'bg-emerald-50 text-emerald-700 border border-emerald-100' :
+                    'bg-amber-50 text-amber-700 border border-amber-100'
+                  ]">
+                    {{ crop.status || 'En cours' }}
+                  </span>
+                </td>
+                <td class="px-5 py-4 text-right">
+                  <div class="flex items-center justify-end gap-3 text-gray-500">
+                    <NuxtLink :to="localePath(`/farmer/parcels/crops/show/${crop.parcel_crop_id}`)" class="hover:text-[#013b28] transition-colors p-1" :title="$t('buyer.viewDetails')">
+                      <i class="bx bx-show text-base"></i>
+                    </NuxtLink>
+                    <NuxtLink :to="localePath(`/farmer/parcels/crops/edit/${crop.parcel_crop_id}`)" class="hover:text-emerald-600 transition-colors p-1" :title="$t('dashboard.edit')">
+                      <i class="bx bx-pencil text-base"></i>
+                    </NuxtLink>
+                    <button @click="confirmDeleteCrop(crop.parcel_crop_id)" class="hover:text-rose-500 transition-colors p-1" :title="$t('dashboard.delete')">
+                      <i class="bx bx-trash text-base"></i>
+                    </button>
+                  </div>
+                </td>
+              </tr>
+              <tr v-if="!parcelCropsFromFullData.length">
+                <td colspan="6" class="px-5 py-8 text-center text-gray-400 text-sm">
+                  {{ $t('farmerParcelsShowId.noPlantingRecordedOnThisParcel') }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
 
     <!-- ===== MAP BANNER & SOIL DETAILS GRID ===== -->
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
@@ -278,87 +360,6 @@
           <NuxtLink :to="localePath('/farmer/pricing-plans')" class="font-bold text-amber-400 hover:underline">{{ $t('farmerParcelsShowId.upgradeToPro') }}</NuxtLink>
           {{ $t('farmerParcelsShowId.toView15DayTrendsAndAccessHourlyForecast') }}
         </p>
-      </div>
-    </div>
-
-    <!-- ===== BOTTOM LAYOUT: GESTION DES PLANTATIONS ===== -->
-    <div class="pb-10">
-      <!-- Gestion des cultures & plantations -->
-      <div class="bg-white rounded-[24px] p-7 shadow-sm border border-gray-100/50">
-        <div class="flex flex-col sm:flex-row justify-between sm:items-center gap-4 mb-6">
-          <div>
-            <h3 class="text-[15px] font-medium text-gray-900">{{ $t('farmerParcelsShowId.cropPlantingManagement') }}</h3>
-            <p class="text-[12px] text-gray-400">{{ $t('farmerParcelsShowId.trackAndManageThisParcelSCropHistory') }}</p>
-          </div>
-          <NuxtLink :to="localePath(`/farmer/parcels/crops/create?parcel=${fieldIdParam}`)" class="flex items-center gap-2 px-5 py-2.5 bg-[#013b28] text-white rounded-xl text-[13px] font-medium hover:bg-[#022c22] transition-colors shadow-sm self-start sm:self-auto">
-            <i class="bx bx-plus text-base"></i>
-            {{ $t('dashboard.newcrop') }}
-          </NuxtLink>
-        </div>
-
-        <div class="overflow-x-auto">
-          <table class="w-full text-left border-collapse min-w-[600px]">
-            <thead>
-              <tr class="bg-gray-50/50">
-                <th class="px-5 py-3 text-[10px] font-bold text-gray-400 uppercase tracking-widest border-b border-gray-100">{{ $t('dashboard.crop') }}</th>
-                <th class="px-5 py-3 text-[10px] font-bold text-gray-400 uppercase tracking-widest border-b border-gray-100">{{ $t('farmerParcelsShowId.allocatedArea') }}</th>
-                <th class="px-5 py-3 text-[10px] font-bold text-gray-400 uppercase tracking-widest border-b border-gray-100">{{ $t('dashboard.plantingDate') }}</th>
-                <th class="px-5 py-3 text-[10px] font-bold text-gray-400 uppercase tracking-widest border-b border-gray-100">{{ $t('dashboard.harvestDate') }}</th>
-                <th class="px-5 py-3 text-[10px] font-bold text-gray-400 uppercase tracking-widest border-b border-gray-100">{{ $t('dashboard.status') }}</th>
-                <th class="px-5 py-3 text-[10px] font-bold text-gray-400 uppercase tracking-widest border-b border-gray-100 text-right">{{ $t('dashboard.thactions') }}</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-gray-50/80">
-              <tr v-for="crop in parcelCropsFromFullData" :key="crop.parcel_crop_id" class="hover:bg-gray-50/30 transition-colors">
-                <td class="px-5 py-4">
-                  <div class="flex items-center gap-3">
-                    <div class="w-8 h-8 bg-emerald-50 rounded-lg flex items-center justify-center text-emerald-600 text-sm">
-                      <i class="bx bxs-leaf"></i>
-                    </div>
-                    <span class="text-[13px] font-semibold text-gray-900">{{ crop.crop?.name }}</span>
-                  </div>
-                </td>
-                <td class="px-5 py-4 text-[13px] text-gray-600 font-medium">
-                  {{ crop.area }} m²
-                </td>
-                <td class="px-5 py-4 text-[13px] text-gray-500">
-                  {{ crop.planting_date ? formatDate(crop.planting_date) : 'N/A' }}
-                </td>
-                <td class="px-5 py-4 text-[13px] text-gray-500">
-                  {{ crop.harvest_date ? formatDate(crop.harvest_date) : 'Non planifiée' }}
-                </td>
-                <td class="px-5 py-4">
-                  <span :class="[
-                    'px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider',
-                    crop.status?.toLowerCase() === 'harvested' || crop.status?.toLowerCase() === 'récolté' ? 'bg-gray-100 text-gray-500' :
-                    crop.status?.toLowerCase() === 'active' || crop.status?.toLowerCase() === 'en cours' ? 'bg-emerald-50 text-emerald-700 border border-emerald-100' :
-                    'bg-amber-50 text-amber-700 border border-amber-100'
-                  ]">
-                    {{ crop.status || 'En cours' }}
-                  </span>
-                </td>
-                <td class="px-5 py-4 text-right">
-                  <div class="flex items-center justify-end gap-3 text-gray-500">
-                    <NuxtLink :to="localePath(`/farmer/parcels/crops/show/${crop.parcel_crop_id}`)" class="hover:text-[#013b28] transition-colors p-1" :title="$t('buyer.viewDetails')">
-                      <i class="bx bx-show text-base"></i>
-                    </NuxtLink>
-                    <NuxtLink :to="localePath(`/farmer/parcels/crops/edit/${crop.parcel_crop_id}`)" class="hover:text-emerald-600 transition-colors p-1" :title="$t('dashboard.edit')">
-                      <i class="bx bx-pencil text-base"></i>
-                    </NuxtLink>
-                    <button @click="confirmDeleteCrop(crop.parcel_crop_id)" class="hover:text-rose-500 transition-colors p-1" :title="$t('dashboard.delete')">
-                      <i class="bx bx-trash text-base"></i>
-                    </button>
-                  </div>
-                </td>
-              </tr>
-              <tr v-if="!parcelCropsFromFullData.length">
-                <td colspan="6" class="px-5 py-8 text-center text-gray-400 text-sm">
-                  {{ $t('farmerParcelsShowId.noPlantingRecordedOnThisParcel') }}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
       </div>
     </div>
   </div>

@@ -166,6 +166,35 @@
         </div>
       </div>
     </div>
+
+    <!-- ===== NOTIFICATION ===== -->
+    <transition name="pop-notification">
+      <div
+        v-if="notification.visible"
+        class="fixed top-6 left-1/2 -translate-x-1/2 z-[100] w-full max-w-sm px-4"
+      >
+        <div
+          :class="[
+            'bg-white rounded-2xl shadow-xl p-5 flex items-center gap-4 border',
+            notification.type === 'success'
+              ? 'border-l-4 border-l-[#10b481] border-gray-100'
+              : 'border-l-4 border-l-rose-500 border-gray-100'
+          ]"
+        >
+          <div
+            :class="[
+              'w-10 h-10 rounded-xl flex items-center justify-center text-xl flex-shrink-0',
+              notification.type === 'success' ? 'bg-emerald-50 text-[#10b481]' : 'bg-rose-50 text-rose-500'
+            ]"
+          >
+            <i :class="notification.type === 'success' ? 'bx bx-check' : 'bx bx-error'"></i>
+          </div>
+          <div>
+            <p class="text-sm font-black text-[#112830]">{{ notification.message }}</p>
+          </div>
+        </div>
+      </div>
+    </transition>
   </div>
 </template>
 
@@ -188,6 +217,16 @@ const searchQuery = ref('');
 const membershipFilter = ref('all');
 const isLoading = ref(true);
 const allGroups = ref<any[]>([]);
+
+// ===== Notification (toast) =====
+const notification = ref({ visible: false, message: '', type: 'success' as 'success' | 'error' });
+let notificationTimer: ReturnType<typeof setTimeout> | null = null;
+
+function showNotification(message: string, type: 'success' | 'error' = 'success', duration = 3000) {
+  if (notificationTimer) clearTimeout(notificationTimer);
+  notification.value = { visible: true, message, type };
+  notificationTimer = setTimeout(() => (notification.value.visible = false), duration);
+}
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -267,10 +306,10 @@ async function requestToJoin(group: any) {
     });
 
     group.membershipStatus = 'PENDING';
-    alert(t('organisations.successRequest'));
+    showNotification(t('organisations.successRequest'), 'success');
   } catch (err) {
     console.error('Erreur requestToJoin:', err);
-    alert(t('organisations.errorRequest'));
+    showNotification(t('organisations.errorRequest'), 'error');
   }
 }
 
@@ -278,3 +317,15 @@ onMounted(() => {
   fetchOrganisations();
 });
 </script>
+
+<style scoped>
+.pop-notification-enter-active,
+.pop-notification-leave-active {
+  transition: all 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.pop-notification-enter-from,
+.pop-notification-leave-to {
+  opacity: 0;
+  transform: translate(-50%, -16px) scale(0.92);
+}
+</style>

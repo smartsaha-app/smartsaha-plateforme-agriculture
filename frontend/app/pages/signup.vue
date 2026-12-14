@@ -293,7 +293,7 @@
                 <span class="text-[10px] text-gray-400 font-bold uppercase tracking-widest">{{ $t('auth.or') }}</span>
                 <hr class="flex-1 border-gray-100" />
               </div>
-              <div id="googleButton" class="w-full cursor-pointer flex items-center justify-center gap-3 py-2.5 rounded-xl border border-gray-200 bg-[#fafafa] hover:bg-white hover:border-gray-300 transition-all">
+              <div ref="googleButton" class="w-full flex justify-center min-h-[44px]">
                 <img src="/Google__G__logo.svg.png" alt="Google" class="w-4 h-4" />
                 <span class="text-sm text-gray-600 font-medium">{{ $t('auth.googleSignIn') }}</span>
               </div>
@@ -343,7 +343,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useAuthStore } from '~/stores/auth'
 import { useApi } from '~/composables/useApi'
 import LanguageSwitcher from '~/components/ui/LanguageSwitcher.vue'
@@ -351,7 +351,7 @@ import LanguageSwitcher from '~/components/ui/LanguageSwitcher.vue'
 // Same key for /signup, /en/signup and /mg/signup: changing the language keeps the current step and the data already entered
 definePageMeta({ key: 'signup' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const localePath = useLocalePath()
 const authStore  = useAuthStore()
 const { apiFetch } = useApi()
@@ -483,53 +483,74 @@ const handleSignup = async () => {
 }
 
 // ── Google Auth ────────────────────────────────────────────────────────────
-const renderGoogleButton = () => {
-  if (!googleLoaded.value || !window.google) return
-  window.google.accounts.id.initialize({
-    client_id: '186820827638-9915pmkfj0s6ch5tdrc73vakoep2vlsd.apps.googleusercontent.com',
-    callback: async (response: any) => {
-      try {
-        isLoading.value = true
-        const data: any = await apiFetch('/api/google-login/', {
-          method: 'POST',
-          body: {
-            token: response.credential,
-            role:
-              userType.value === 'buyer'      ? 'BUYER'      :
-              userType.value === 'seller'     ? 'SELLER_PUR' :
-              userType.value === 'farmer'     ? 'AGRICULTEUR':
-              'ORGANISATION',
-          },
-        })
-        authStore.setUserData({ token: data.token, uuid: data.user.uuid, username: data.user.username, spaces: data.user.spaces })
-        showNotification(t('auth.signInSuccess'), 'success')
-        setTimeout(() => navigateTo(localePath(userType.value === 'enterprise' ? '/onboarding' : authStore.getWorkspacePath())), 800)
-      } catch {
-        showNotification(t('auth.googleFailed'), 'error')
-      } finally {
-        isLoading.value = false
-      }
-    },
-    auto_select: false,
-  })
-  window.google.accounts.id.renderButton(
-    document.getElementById('googleButton'),
-    { size: 'large', type: 'standard', shape: 'rectangular', width: '100%', theme: 'outline', text: 'continue_with' }
-  )
+const googleButton = ref<HTMLElement | null>(null)
+
+const handleGoogleSignup = async (response: { credential: string }) => {
+  isLoading.value = true
+  try {
+    const data: any = await apiFetch('/api/google-login/', {
+      method: 'POST',
+      body: {
+        token: response.credential,
+        role:
+          userType.value === 'buyer'  ? 'BUYER'       :
+          userType.value === 'seller' ? 'SELLER_PUR'  :
+          userType.value === 'farmer' ? 'AGRICULTEUR' :
+          'ORGANISATION',
+        plan: selectedPlan.value,
+      },
+    })
+    authStore.setUserData({
+      token: data.token,
+      uuid: data.user.uuid,
+      username: data.user.username,
+      spaces: data.user.spaces,
+      kyc_status: data.user.kyc_status,
+    })
+    showNotification(t('auth.signInSuccess'), 'success')
+    setTimeout(() => navigateTo(localePath(userType.value === 'enterprise' ? '/onboarding' : authStore.getWorkspacePath())), 800)
+  } catch (err: any) {
+    console.error('Google signup failed:', err.status, err.data)
+    showNotification(t('auth.googleFailed'), 'error')
+  } finally {
+    isLoading.value = false
+  }
 }
 
+const renderGoogleButton = () => {
+  const google = (window as any).google
+  if (!google || !googleButton.value) return
+
+  google.accounts.id.initialize({
+    client_id: '186820827638-9915pmkfj0s6ch5tdrc73vakoep2vlsd.apps.googleusercontent.com',
+    callback: handleGoogleSignup,
+  })
+
+  googleButton.value.innerHTML = ''
+  google.accounts.id.renderButton(googleButton.value, {
+    type: 'standard',
+    theme: 'outline',
+    size: 'large',
+    text: 'continue_with',
+    shape: 'rectangular',
+    width: Math.min(googleButton.value.offsetWidth, 400),
+    locale: locale.value === 'fr' ? 'fr' : 'en',
+  })
+}
+
+// Draw the button when step 3 appears, the script loads or the language changes
+watch([googleButton, googleLoaded, locale], renderGoogleButton, { flush: 'post' })
+
 onMounted(() => {
-  if (!window.google) {
-    const script  = document.createElement('script')
-    script.src    = 'https://accounts.google.com/gsi/client'
-    script.async  = true
-    script.defer  = true
-    script.onload = () => { googleLoaded.value = true; renderGoogleButton() }
-    document.head.appendChild(script)
-  } else {
+  if ((window as any).google) {
     googleLoaded.value = true
-    renderGoogleButton()
+    return
   }
+  const script = document.createElement('script')
+  script.src = 'https://accounts.google.com/gsi/client'
+  script.async = true
+  script.onload = () => { googleLoaded.value = true }
+  document.head.appendChild(script)
 })
 </script>
 

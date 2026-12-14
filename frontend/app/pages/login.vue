@@ -42,21 +42,7 @@
           <hr class="flex-grow border-gray-200" />
         </div>
 
-        <!-- <div
-          id="googleButton"
-          class="w-full bg-gray-100 border border-gray-400 gap-3 hover:scale-2 cursor-pointer flex items-center justify-center py-2 rounded transition-all duration-300"
-        > -->
-        <div
-          id="googleButton"
-          class="w-full gap-3 hover:scale-2 cursor-pointer flex items-center justify-center py-2 rounded transition-all duration-300"
-        >
-          <img
-            src="/Google__G__logo.svg.png"
-            alt="Google"
-            class="w-5 h-5 mr-2"
-          />
-          <span class="text-gray-900">{{ $t("auth.googleSignIn") }}</span>
-        </div>
+        <div ref="googleButton" class="w-full flex justify-center min-h-[44px]"></div>
       </div>
     </div>
 
@@ -175,7 +161,7 @@ import AuthForm from "~/components/features/auth/AuthForm.vue";
 import { useAuthStore } from "~/stores/auth";
 import { useApi } from "~/composables/useApi";
 
-const { t: nuxtT } = useI18n();
+const { t: nuxtT, locale } = useI18n();
 const localePath = useLocalePath();
 
 const authStore = useAuthStore();
@@ -315,63 +301,66 @@ const handleLogin = async (formData: Record<string, string>) => {
 };
 
 // ── GOOGLE AUTH ───────────────────────────────────────────────────────────
+const googleButton = ref<HTMLElement | null>(null);
+
+const handleGoogleLogin = async (response: { credential: string }) => {
+  isLoading.value = true;
+  try {
+    const data: any = await apiFetch("/api/google-login/", {
+      method: "POST",
+      body: { token: response.credential },
+    });
+
+    authStore.setUserData({
+      token: data.token,
+      uuid: data.user.uuid,
+      username: data.user.username,
+      spaces: data.user.spaces,
+      kyc_status: data.user.kyc_status,
+    });
+
+    showNotification(nuxtT("auth.signInSuccess"), "success");
+
+    const redirect = route.query.redirect;
+    setTimeout(async () => {
+      await navigateTo(localePath(
+        redirect === "onboarding" ? "/onboarding" : authStore.getWorkspacePath()
+      ));
+    }, 300);
+  } catch (err: any) {
+    console.error("Google login failed:", err.status, err.data);
+
+    // Unknown email: show a message, then go to signup
+    if (err.data?.error === "Role is required for new accounts") {
+      showNotification(nuxtT("auth.emailNotFound"), "error", 2000);
+      setTimeout(() => navigateTo(localePath("/signup")), 2000);
+      return;
+    }
+
+    showNotification(nuxtT("auth.googleFailed"), "error");
+  } finally {
+    isLoading.value = false;
+  }
+};
+
 const renderGoogleButton = () => {
-  if (!googleLoaded.value || !window.google) return;
+  const google = (window as any).google;
+  if (!google || !googleButton.value) return;
 
-  window.google.accounts.id.initialize({
-    client_id:
-      "186820827638-9915pmkfj0s6ch5tdrc73vakoep2vlsd.apps.googleusercontent.com",
-    callback: async (response: any) => {
-      try {
-        isLoading.value = true;
-        const data = await apiFetch("/api/google-login/", {
-          method: "POST",
-          body: { 
-            token: response.credential
-          },
-        });
-
-        authStore.setUserData({
-          token: data.token,
-          uuid: data.user.uuid,
-          username: data.user.username,
-          spaces: data.user.spaces,
-          kyc_status: data.user.kyc_status,
-        });
-
-        showNotification(nuxtT("auth.signInSuccess"), "success");
-
-        // Capture redirect info before the timeout
-        const redirect = route.query.redirect;
-
-        setTimeout(async () => {
-          if (redirect === 'onboarding') {
-            await navigateTo(localePath("/onboarding"));
-          } else {
-            await navigateTo(localePath(authStore.getWorkspacePath()));
-          }
-        }, 300);
-      } catch (err: any) {
-        console.error(err);
-        showNotification(nuxtT("auth.googleFailed"), "error");
-      } finally {
-        isLoading.value = false;
-      }
-    },
-    auto_select: false,
+  google.accounts.id.initialize({
+    client_id: "186820827638-9915pmkfj0s6ch5tdrc73vakoep2vlsd.apps.googleusercontent.com",
+    callback: handleGoogleLogin,
   });
 
-  window.google.accounts.id.renderButton(
-    document.getElementById("googleButton"),
-    {
-      size: "large",
-      type: "standard",
-      shape: "rectangular",
-      width: "100%",
-      theme: "outline",
-      text: "continue_with",
-    }
-  );
+  google.accounts.id.renderButton(googleButton.value, {
+    type: "standard",
+    theme: "outline",
+    size: "large",
+    text: "continue_with",
+    shape: "rectangular",
+    width: Math.min(googleButton.value.offsetWidth, 400),
+    locale: locale.value === "fr" ? "fr" : "en",
+  });
 };
 
 // ── SLIDER ────────────────────────────────────────────────────────────────

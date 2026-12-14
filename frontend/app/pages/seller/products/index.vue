@@ -124,7 +124,7 @@
 
         <!-- Image -->
         <div class="relative h-44 bg-gray-50 overflow-hidden">
-          <img :src="product.image_url" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+          <ProductImage :src="product.image_url" :alt="product.name" :label="product.category_name" />
           <div class="absolute top-3 left-3">
             <span :class="product.is_active ? 'bg-[#10b481] text-white' : 'bg-rose-500 text-white'"
               class="px-2.5 py-1 rounded-full text-[8px] font-black uppercase tracking-widest">

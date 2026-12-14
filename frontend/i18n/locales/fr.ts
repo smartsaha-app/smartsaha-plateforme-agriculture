@@ -205,6 +205,7 @@ export default {
     rights: "Tous droits réservés."
   },
   dashboard: {
+    newCrop: "Nouvelle culture",
     yieldlist: "Liste des rendements",
     yieldRelative: "Rendement relatif",
     volatility: "Volatilité",

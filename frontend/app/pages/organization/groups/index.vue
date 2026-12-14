@@ -328,10 +328,17 @@ async function saveGroup() {
     }
     showModal.value = false;
     fetchGroups();
-  } catch (err) {
-    console.error('Erreur saveGroup:', err);
-    showToast(t('organization.groupSaveError'), 'error');
-  } finally {
+  } catch (err: any) {
+  console.error('Erreur saveGroup:', err?.data);
+
+  const details = err?.data && typeof err.data === 'object'
+    ? Object.entries(err.data)
+        .map(([champ, msg]) => `${champ} : ${Array.isArray(msg) ? msg.join(', ') : msg}`)
+        .join(' | ')
+    : '';
+
+  showToast(details || t('organization.groupSaveError'), 'error');
+} finally {
     isSaving.value = false;
   }
 }

@@ -205,6 +205,7 @@ export default {
     rights: "All rights reserved."
   },
   dashboard: {
+    newCrop: "New crop",
     yieldlist: "Yield list",
     yieldRelative: "Relative yield",
     volatility: "Volatility",
@@ -1437,6 +1438,8 @@ export default {
     participants: "Participants",
   },
   notifications: {
+    previous: "Previous",
+    next: "Next",
     title: "Notifications",
     unread: "unread",
     empty: "No notifications",

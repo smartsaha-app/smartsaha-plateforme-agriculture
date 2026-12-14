@@ -46,47 +46,73 @@
       </div>
     </div>
 
-    <!-- Liste -->
-    <div v-else class="space-y-2">
-      <div
-        v-for="notif in notifications"
-        :key="notif.uuid"
-        @click="handleClick(notif)"
-        :class="[
-          'bg-white rounded-xl border border-gray-100 p-4 flex items-start gap-4 cursor-pointer',
-          'hover:border-[#10b481]/40 hover:shadow-sm transition-all duration-200',
-          !notif.is_read ? 'border-l-4 border-l-[#10b481]' : ''
-        ]"
-      >
-        <!-- Icône -->
-        <div :class="['w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0', iconBg(notif.notification_type)]">
-          <i :class="['text-xl', notifIcon(notif.notification_type)]"></i>
-        </div>
+    <!-- Liste + pagination -->
+    <template v-else>
+      <div class="space-y-2">
+        <div
+          v-for="notif in paginatedNotifications"
+          :key="notif.uuid"
+          @click="handleClick(notif)"
+          :class="[
+            'bg-white rounded-xl border border-gray-100 p-4 flex items-start gap-4 cursor-pointer',
+            'hover:border-[#10b481]/40 hover:shadow-sm transition-all duration-200',
+            !notif.is_read ? 'border-l-4 border-l-[#10b481]' : ''
+          ]"
+        >
+          <!-- Icône -->
+          <div :class="['w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0', iconBg(notif.notification_type)]">
+            <i :class="['text-xl', notifIcon(notif.notification_type)]"></i>
+          </div>
 
-        <!-- Contenu -->
-        <div class="flex-1 min-w-0">
-          <p :class="['text-sm text-[#112830] truncate', !notif.is_read ? 'font-bold' : 'font-semibold']">
-            {{ notif.title }}
-          </p>
-          <p class="text-sm text-gray-500 mt-0.5 line-clamp-2">{{ notif.body }}</p>
-          <p class="text-xs text-gray-400 mt-1">{{ formatDate(notif.created_at) }}</p>
-        </div>
+          <!-- Contenu -->
+          <div class="flex-1 min-w-0">
+            <p :class="['text-sm text-[#112830] truncate', !notif.is_read ? 'font-bold' : 'font-semibold']">
+              {{ notif.title }}
+            </p>
+            <p class="text-sm text-gray-500 mt-0.5 line-clamp-2">{{ notif.body }}</p>
+            <p class="text-xs text-gray-400 mt-1">{{ formatDate(notif.created_at) }}</p>
+          </div>
 
-        <!-- Indicateur non lu -->
-        <div v-if="!notif.is_read" class="w-2.5 h-2.5 rounded-full bg-[#10b481] mt-1.5 flex-shrink-0"></div>
+          <!-- Indicateur non lu -->
+          <div v-if="!notif.is_read" class="w-2.5 h-2.5 rounded-full bg-[#10b481] mt-1.5 flex-shrink-0"></div>
+        </div>
       </div>
-    </div>
+
+      <!-- Pagination -->
+      <div v-if="totalPages > 1" class="flex items-center justify-between pt-2">
+        <button
+          @click="prevPage"
+          :disabled="currentPage === 1"
+          class="px-4 py-2 text-sm font-semibold rounded-lg border border-gray-200 bg-white text-[#112830]
+                 hover:border-[#10b481]/40 hover:text-[#10b481] transition
+                 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:border-gray-200 disabled:hover:text-[#112830]"
+        >
+          {{ t('notifications.previous') }}
+        </button>
+
+        <span class="text-xs font-bold text-gray-500">
+          {{ currentPage }} / {{ totalPages }}
+        </span>
+
+        <button
+          @click="nextPage"
+          :disabled="currentPage === totalPages"
+          class="px-4 py-2 text-sm font-semibold rounded-lg border border-gray-200 bg-white text-[#112830]
+                 hover:border-[#10b481]/40 hover:text-[#10b481] transition
+                 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:border-gray-200 disabled:hover:text-[#112830]"
+        >
+          {{ t('notifications.next') }}
+        </button>
+      </div>
+    </template>
 
   </div>
 </template>
 
 <script setup lang="ts">
-import { useMarketplace } from '~/composables/useMarketplace';
-const { orders, fetchOrders } = useMarketplace();
-
-
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { useMarketplace } from '~/composables/useMarketplace'
 import { useNotifications } from '~/composables/useNotifications'
 import type { Notification } from '~/composables/useNotifications'
 
@@ -94,6 +120,7 @@ const props = defineProps<{ space: string }>()
 
 const { t } = useI18n()
 const router = useRouter()
+const { orders, fetchOrders } = useMarketplace()
 const {
   notifications, unreadNotifCount, loadingNotifs,
   fetchNotifications, markAsRead, markAllAsRead,
@@ -105,9 +132,48 @@ const homePath = computed(() =>
   props.space === 'admin' ? '/admin' : `/${props.space}/dashboard`
 )
 
-// Redirection selon le type de notification + espace
+// ---------- Pagination ----------
+const PER_PAGE = 10
+const currentPage = ref(1)
+
+const totalPages = computed(() =>
+  Math.max(1, Math.ceil(notifications.value.length / PER_PAGE))
+)
+
+// Tri antéchronologique : plus récent en haut (équivalent ORDER BY created_at DESC)
+const sortedNotifications = computed(() =>
+  [...notifications.value].sort(
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  )
+)
+
+const paginatedNotifications = computed(() => {
+  const start = (currentPage.value - 1) * PER_PAGE
+  return sortedNotifications.value.slice(start, start + PER_PAGE)
+})
+
+function prevPage() {
+  if (currentPage.value > 1) currentPage.value--
+}
+
+function nextPage() {
+  if (currentPage.value < totalPages.value) currentPage.value++
+}
+
+// Garde une page valide si la liste diminue
+watch(totalPages, (n) => {
+  if (currentPage.value > n) currentPage.value = n
+})
+
+// Remonte en haut de page au changement de page
+watch(currentPage, () => {
+  if (import.meta.client) window.scrollTo({ top: 0, behavior: 'smooth' })
+})
+
+// ---------- Redirection selon le type de notification + espace ----------
 function resolveTarget(notif: Notification): string | null {
   const s = props.space
+
   if (notif.notification_type === 'new_message' && notif.data?.conversation_id) {
     // Seuls buyer et seller ont une page messages
     if (s === 'buyer' || s === 'seller') {
@@ -115,16 +181,17 @@ function resolveTarget(notif: Notification): string | null {
     }
     return null
   }
+
   if (['new_order', 'order_status', 'payment_received'].includes(notif.notification_type)) {
     if (s === 'farmer') return '/farmer/marketplace/orders'
 
     if (s === 'buyer' || s === 'seller') {
-      // Get order ref (ex: "#CMD-123")
+      // Référence de commande (ex: "#CMD-123")
       const reference = notif.body?.match(/#([\w-]+)/)?.[1]
       if (!reference) return `/${s}/orders`
 
       const order = (orders.value || []).find((o: any) => o.order_number === reference)
-      //if (!order) return `/${s}/orders`   // not loaded / not found: fallback to list
+      if (!order) return `/${s}/orders` // non chargée / introuvable : retour à la liste
 
       return `/${s}/orders/${encodeURIComponent(order.id)}`
     }

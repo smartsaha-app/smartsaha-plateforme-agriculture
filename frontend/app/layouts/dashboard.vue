@@ -329,7 +329,8 @@
          ═══════════════════════════════════════════ -->
     <div class="flex flex-1 pt-16">
 
-      <aside class="hidden sm:flex fixed top-16 left-0 h-[calc(100vh-4rem)] flex-col bg-[#112830] shadow-lg w-56 overflow-y-auto scrollbar-thin scrollbar-thumb-gray-600 scrollbar-track-transparent">
+      <aside 
+        class="hidden sm:flex fixed top-16 left-0 h-[calc(100vh-4rem)] flex-col bg-[#112830] shadow-lg w-56 overflow-y-auto scrollbar-thin scrollbar-thumb-gray-600 scrollbar-track-transparent">
         <nav class="flex flex-col space-y-1 py-4">
           <template v-for="(item, index) in sidebarMenu" :key="index">
             <button

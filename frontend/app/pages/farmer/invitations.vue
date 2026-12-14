@@ -71,7 +71,7 @@
           <h2 class="text-xl font-black text-[#112830] mb-1">{{ t('invitations.noInvitationsTitle') }}</h2>
           <p class="text-gray-400 font-medium italic">{{ t('invitations.noInvitationsSubtitle') }}</p>
         </div>
-        <button @click="router.push(localePath('/management/organisations'))" class="px-6 py-3 bg-white text-[#112830] font-bold rounded-2xl border border-gray-100 hover:bg-gray-50 transition-all">
+        <button @click="router.push(localePath('/farmer/organisations'))" class="px-6 py-3 bg-white text-[#112830] font-bold rounded-2xl border border-gray-100 hover:bg-gray-50 transition-all">
           {{ t('invitations.discoverGroups') }}
         </button>
       </div>
@@ -234,7 +234,7 @@ async function respond(inv: any, action: 'accept' | 'reject') {
   try {
     await apiFetch(`/api/member-groups/${inv.uuid}/${action}/`, { method: 'POST' });
     invitations.value = invitations.value.filter(i => i.uuid !== inv.uuid);
-    if (action === 'accept') router.push(localePath(`/group/${inv.group.uuid}`));
+    if (action === 'accept') router.push(localePath('/farmer/organisations'));
   } catch (err) {
     console.error(`Erreur ${action}:`, err);
     alert(t("invitations.errorResponse"));
@@ -253,9 +253,15 @@ async function confirmCancel() {
     await apiFetch(`/api/member-groups/${selectedRequest.value.uuid}/reject/`, { method: 'POST' });
     sentRequests.value = sentRequests.value.filter(r => r.uuid !== selectedRequest.value.uuid);
     selectedRequest.value = null;
-  } catch (err) {
-    console.error("Erreur annulation:", err);
-    alert(t("invitations.errorCancel"));
+  } catch (err: any) {
+    if (err?.response?.status === 404) {
+      // La demande n'existe plus : fermer la modale et recharger la liste
+      selectedRequest.value = null;
+      await fetchAll();
+    } else {
+      console.error("Erreur annulation:", err);
+      alert(t("invitations.errorCancel"));
+    }
   } finally {
     isCancelling.value = false;
   }

@@ -12,6 +12,10 @@ export default defineNuxtRouteMiddleware(async (to) => {
     '/support',
     '/sesily-ai',
     '/fires',
+    '/marketplace',
+    '/marketplace/login',
+    '/marketplace/register',
+    '/marketplace/forgot-password',
   ];
 
   const authStore = useAuthStore();

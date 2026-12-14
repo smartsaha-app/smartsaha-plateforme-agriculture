@@ -106,8 +106,9 @@
         <!-- Image -->
         <div @click="navigateTo(localePath(`/buyer/products/${product.id}`))"
           class="relative h-48 overflow-hidden bg-gray-50 cursor-pointer">
-          <img :src="product.image_url || '/images/placeholder-product.jpg'"
-            class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+
+          <ProductImage :src="product.image_url" :alt="product.name" :label="product.category_name" />
+
           <div class="absolute top-3 left-3">
             <span v-if="product.stock > 0"
               class="px-2.5 py-1 bg-[#112830]/75 backdrop-blur-sm text-white rounded-full text-[8px] font-black uppercase tracking-widest">

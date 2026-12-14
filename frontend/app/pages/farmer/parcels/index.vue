@@ -310,12 +310,23 @@
                   <span class="text-[13px] text-gray-500">{{ field.created_at ? formatDate(field.created_at) : '—' }}</span>
                 </td>
                 <td class="px-6 py-5 text-right">
-                  <div class="flex items-center justify-end gap-4 text-gray-600">
-                    <NuxtLink :to="localePath(`/farmer/parcels/show/${field.fieldId}`)" class="hover:text-[#013b28] transition-colors"><i class="bx bx-show text-[18px]"></i></NuxtLink>
-                    <NuxtLink :to="localePath(`/farmer/parcels/edit/${field.fieldId}`)" class="hover:text-emerald-600 transition-colors"><i class="bx bx-pencil text-[18px]"></i></NuxtLink>
-                    <button @click="confirmDelete(field.fieldId)" class="hover:text-rose-500 transition-colors"><i class="bx bx-trash text-[18px]"></i></button>
-                  </div>
-                </td>
+                <div class="flex items-center justify-end gap-4 text-gray-600">
+                  <!-- + New crop -->
+                  <NuxtLink
+                    :to="localePath({ path: '/farmer/parcels/crops/create', query: { parcel: field.fieldId } })"
+                    :title="t('newCrop')"
+                    class="flex items-center gap-1 px-3 py-1.5 bg-[#013b28] text-white rounded-lg text-[11px] font-semibold
+                          hover:bg-[#022c22] transition-colors whitespace-nowrap"
+                  >
+                    <i class="bx bx-plus text-sm"></i>
+                    {{ t('newCrop') }}
+                  </NuxtLink>
+
+                  <NuxtLink :to="localePath(`/farmer/parcels/show/${field.fieldId}`)" class="hover:text-[#013b28] transition-colors"><i class="bx bx-show text-[18px]"></i></NuxtLink>
+                  <NuxtLink :to="localePath(`/farmer/parcels/edit/${field.fieldId}`)" class="hover:text-emerald-600 transition-colors"><i class="bx bx-pencil text-[18px]"></i></NuxtLink>
+                  <button @click="confirmDelete(field.fieldId)" class="hover:text-rose-500 transition-colors"><i class="bx bx-trash text-[18px]"></i></button>
+                </div>
+              </td>
               </tr>
             </template>
             <tr v-else>
