@@ -49,8 +49,19 @@ CORS_ALLOWED_ORIGINS = [
 #EMAIL_BACKEND = 'apps.core.email_backends.ResendEmailBackend'
 
 # ── EMAIL (dev: print emails in the terminal) ──
-EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
-DEFAULT_FROM_EMAIL = 'SmartSaha <noreply@smartsaha.local>'
+#EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+#DEFAULT_FROM_EMAIL = 'SmartSaha <noreply@smartsaha.local>'
+
+# ── EMAIL (SMTP Gmail) ──
+EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+EMAIL_HOST = os.getenv('EMAIL_HOST', 'smtp.gmail.com').strip()
+EMAIL_PORT = int(os.getenv('EMAIL_PORT', '587'))
+EMAIL_USE_TLS = True
+EMAIL_USE_SSL = False
+EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', '').strip()
+EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '').replace(' ', '')
+DEFAULT_FROM_EMAIL = f'SmartSaha <{EMAIL_HOST_USER}>'
+
 
 # ── CELERY ───────────────────────────────────────────
 try:

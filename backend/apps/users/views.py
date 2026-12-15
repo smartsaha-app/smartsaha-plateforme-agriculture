@@ -38,6 +38,11 @@ from google.oauth2 import id_token
 from google.auth.transport import requests
 from django.utils.decorators import method_decorator
 
+
+RESET_CODE_TTL      = 1800   # validité du code : 30 min
+RESET_MAX_ATTEMPTS  = 5      # essais max avant blocage
+RESET_RESEND_DELAY  = 60     # délai minimum entre 2 envois (secondes)
+
 token_generator = PasswordResetTokenGenerator()
 
 
@@ -165,6 +170,7 @@ class LogoutView(APIView):
 @extend_schema(tags=['Authentification'])
 class ForgotPasswordView(APIView):
     permission_classes = []
+    authentication_classes = []
 
     @extend_schema(
         summary="Mot de passe oublié",
@@ -173,31 +179,60 @@ class ForgotPasswordView(APIView):
         responses={200: OpenApiTypes.OBJECT}
     )
     def post(self, request):
-        email = request.data.get('email')
+        email = (request.data.get('email') or '').strip().lower()
         if not email:
-            return Response({'error': 'Email requis'}, status=status.HTTP_400_BAD_REQUEST)
-        try:
-            user = User.objects.get(email=email)
-        except User.DoesNotExist:
-            return Response({'message': "Si l'email existe, un lien a été envoyé"}, status=status.HTTP_200_OK)
+            return Response({'error': 'EMAIL_REQUIRED'}, status=status.HTTP_400_BAD_REQUEST)
 
-        code = f"{random.randint(100000, 999999)}"
-        cache_key = f'pwd_reset_{email}'
-        cache.set(cache_key, code, timeout=1800)
+        user = User.objects.filter(email__iexact=email).first()
+
+        if user is None:
+            return Response({'error': 'EMAIL_NOT_FOUND'}, status=status.HTTP_404_NOT_FOUND)
+
+        if not user.is_active:
+            return Response({'error': 'ACCOUNT_INACTIVE'}, status=status.HTTP_403_FORBIDDEN)
+
+        cache_key    = f'pwd_reset_{email}'
+        attempts_key = f'pwd_reset_attempts_{email}'
+        cooldown_key = f'pwd_reset_cooldown_{email}'
+
+        # Trop tôt pour renvoyer un code ?
+        # cache.add() ne crée la clé que si elle n'existe pas : renvoie False sinon.
+        if not cache.add(cooldown_key, 1, timeout=RESET_RESEND_DELAY):
+            return Response(
+                {'error': 'TOO_MANY_REQUESTS', 'retry_after': RESET_RESEND_DELAY},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+
+        code = f"{secrets.randbelow(900000) + 100000}"
 
         try:
+            cache.set(cache_key, code, timeout=RESET_CODE_TTL)
+            cache.delete(attempts_key)  # nouveau code = compteur d'essais remis à zéro
             send_mail(
                 subject="Code de réinitialisation de votre mot de passe - SmartSaha",
-                message=f"Bonjour,\n\nVotre code de vérification pour réinitialiser votre mot de passe est : {code}\n\nCe code expirera dans 30 minutes.",
+                message=(
+                    f"Bonjour,\n\nVotre code de vérification pour réinitialiser "
+                    f"votre mot de passe est : {code}\n\n"
+                    f"Ce code expirera dans {RESET_CODE_TTL // 60} minutes."
+                ),
                 from_email=settings.DEFAULT_FROM_EMAIL,
                 recipient_list=[user.email],
                 fail_silently=False,
             )
-            return Response({'message': 'Code de réinitialisation envoyé par email'}, status=status.HTTP_200_OK)
         except Exception:
             logger.exception("Échec d'envoi du code de reset pour %s", email)
             cache.delete(cache_key)
-            return Response({'error': "Erreur lors de l'envoi de l'email"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            cache.delete(cooldown_key)  # l'envoi a échoué : on autorise un nouvel essai
+            return Response({'error': 'SEND_FAILED'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        return Response(
+            {
+                'message': 'CODE_SENT',
+                'expires_in': RESET_CODE_TTL,
+                'resend_in': RESET_RESEND_DELAY,
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 @extend_schema(tags=['Authentification'])
@@ -211,34 +246,52 @@ class ResetPasswordView(APIView):
         responses={200: OpenApiTypes.OBJECT}
     )
     def post(self, request):
-        email = request.data.get('email')
-        code  = request.data.get('code')
+        email   = (request.data.get('email') or '').strip().lower()
+        code    = str(request.data.get('code') or '').strip()
         new_pw  = request.data.get('new_password')
         conf_pw = request.data.get('confirm_password')
 
         if not all([email, code, new_pw, conf_pw]):
             return Response({'error': 'Tous les champs sont requis'}, status=400)
-
-        cache_key = f'pwd_reset_{email}'
-        cached_code = cache.get(cache_key)
-
-        if not cached_code or str(cached_code) != str(code):
-            return Response({'error': 'Code de vérification invalide ou expiré'}, status=400)
-
-        user = User.objects.filter(email=email).first()
-        if not user:
-            return Response({'error': 'Utilisateur introuvable'}, status=400)
-
         if new_pw != conf_pw:
             return Response({'error': 'Les mots de passe ne correspondent pas'}, status=400)
         if len(new_pw) < 8:
             return Response({'error': 'Minimum 8 caractères'}, status=400)
 
+        cache_key    = f'pwd_reset_{email}'
+        attempts_key = f'pwd_reset_attempts_{email}'
+        cooldown_key = f'pwd_reset_cooldown_{email}'
+
+        cached_code = cache.get(cache_key)
+        if not cached_code:
+            return Response({'error': 'CODE_EXPIRED'}, status=400)
+
+        # Déjà bloqué ?
+        attempts = cache.get(attempts_key, 0)
+        if attempts >= RESET_MAX_ATTEMPTS:
+            cache.delete(cache_key)  # le code est invalidé : il faut en redemander un
+            return Response({'error': 'TOO_MANY_ATTEMPTS'}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+        if str(cached_code) != code:
+            cache.add(attempts_key, 0, timeout=RESET_CODE_TTL)
+            attempts = cache.incr(attempts_key)
+            left = RESET_MAX_ATTEMPTS - attempts
+
+            if left <= 0:
+                cache.delete(cache_key)
+                return Response({'error': 'TOO_MANY_ATTEMPTS'}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+            return Response({'error': 'CODE_INVALID', 'attempts_left': left}, status=400)
+
+        user = User.objects.filter(email__iexact=email, is_active=True).first()
+        if not user:
+            return Response({'error': 'Utilisateur introuvable'}, status=400)
+
         user.set_password(new_pw)
         user.save()
 
-        # Supprimer le code du cache après usage
-        cache.delete(cache_key)
+        # Nettoyage complet après usage
+        cache.delete_many([cache_key, attempts_key, cooldown_key])
 
         try:
             send_mail(

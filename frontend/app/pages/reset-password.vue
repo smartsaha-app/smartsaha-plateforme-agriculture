@@ -1,6 +1,6 @@
 <template>
   <div class="min-h-screen bg-[#f9f9f9] flex flex-col items-center justify-center p-6 relative">
-    
+
     <!-- Logo -->
     <div class="absolute top-6 left-6 md:top-8 md:left-8 flex items-center gap-3">
       <img
@@ -15,7 +15,7 @@
     </div>
 
     <div class="w-full max-w-md bg-white rounded-2xl shadow-xl border border-gray-100 p-8 relative z-10 mt-12 md:mt-0">
-      
+
       <!-- ÉTAPE 1: Demande par Email -->
       <div v-if="step === 1">
         <header class="mb-8 text-center">
@@ -61,6 +61,13 @@
         <header class="mb-8 text-center">
           <h1 class="text-2xl font-black text-[#112830]">{{ $t("resetPassword.newPassword") }}</h1>
           <p class="mt-2 text-sm text-gray-500">{{ $t("resetPassword.otpSent", { email: email }) }}</p>
+          <p class="mt-1 text-xs text-gray-400">
+            <template v-if="expiresIn > 0">
+              {{ $t('resetPassword.validFor') }}
+              <span class="font-bold text-[#112830]">{{ formatTime(expiresIn) }}</span>
+            </template>
+            <span v-else class="text-red-500 font-semibold">{{ $t('resetPassword.codeExpired') }}</span>
+          </p>
         </header>
 
         <form @submit.prevent="onResetSubmit" novalidate v-if="!success">
@@ -113,6 +120,7 @@
           </div>
 
           <p v-if="errorMessage" class="mt-4 text-sm text-red-600 text-center">{{ errorMessage }}</p>
+          <p v-if="infoMessage" class="mt-4 text-sm text-green-600 text-center">{{ infoMessage }}</p>
 
           <button
             type="submit"
@@ -126,8 +134,20 @@
 
             <span v-if="!loading">{{ $t("resetPassword.savePassword") }}</span>
           </button>
+
+          <button
+            type="button"
+            @click="resendCode"
+            :disabled="!canResend"
+            class="mt-3 w-full text-sm font-bold text-[#10b481] hover:underline disabled:text-gray-400 disabled:no-underline disabled:cursor-not-allowed transition-colors"
+          >
+            <template v-if="resendIn > 0">
+              {{ $t('resetPassword.resendIn', { seconds: resendIn }) }}
+            </template>
+            <template v-else>{{ $t('resetPassword.resendCode') }}</template>
+          </button>
         </form>
-        
+
         <div v-if="success" class="mt-6 p-4 rounded-lg bg-green-50 border border-green-100 text-green-800 text-sm text-center">
           {{ $t("resetPassword.successMsg") }}
         </div>
@@ -144,7 +164,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { useApi } from "~/composables/useApi";
 const localePath = useLocalePath()
@@ -155,6 +175,10 @@ const t = (key: string, defaultText: string = '') => {
   return text.startsWith('dashboard.') ? defaultText || text : text;
 };
 
+const router = useRouter()
+const { apiFetch } = useApi()
+
+// ── State ──
 const step = ref(1)
 
 const email = ref('')
@@ -165,90 +189,160 @@ const confirmPassword = ref('')
 const loading = ref(false)
 const success = ref(false)
 const errorMessage = ref('')
+const infoMessage = ref('')
 const validationTouched = ref(false)
 
+// ── Timers / limites ──
+const expiresIn = ref(0)        // secondes restantes avant expiration du code
+const resendIn = ref(0)         // secondes restantes avant de pouvoir renvoyer
+const attemptsLeft = ref<number | null>(null)
+const locked = ref(false)       // trop d'essais : il faut redemander un code
+let timer: ReturnType<typeof setInterval> | null = null
+
+const formatTime = (s: number) => {
+  const m = Math.floor(s / 60)
+  return `${m}:${String(s % 60).padStart(2, '0')}`
+}
+
+const startTimers = (expires: number, resend: number) => {
+  expiresIn.value = expires
+  resendIn.value = resend
+  attemptsLeft.value = null
+  locked.value = false
+
+  if (timer) clearInterval(timer)
+  timer = setInterval(() => {
+    if (expiresIn.value > 0) expiresIn.value--
+    if (resendIn.value > 0) resendIn.value--
+    if (expiresIn.value === 0 && resendIn.value === 0 && timer) {
+      clearInterval(timer)
+      timer = null
+    }
+  }, 1000)
+}
+
+onBeforeUnmount(() => { if (timer) clearInterval(timer) })
+
+// ── Computed ──
 const isEmailValid = computed(() => {
   const re = /^\S+@\S+\.\S+$/
   return re.test(email.value.trim())
 })
 
 const isResetValid = computed(() => {
-  return code.value.length === 6 && newPassword.value.length >= 8 && newPassword.value === confirmPassword.value;
+  return (
+    code.value.length === 6 &&
+    newPassword.value.length >= 8 &&
+    newPassword.value === confirmPassword.value &&
+    expiresIn.value > 0 &&
+    !locked.value
+  )
 })
 
-const router = useRouter()
-const { apiFetch } = useApi()
+const canResend = computed(() => resendIn.value === 0 && !loading.value && !success.value)
 
-const onEmailSubmit = async () => {
-  validationTouched.value = true
+// ── Actions ──
+// Appelle l'API et renvoie true si le code a bien été envoyé
+const requestCode = async (): Promise<boolean> => {
   errorMessage.value = ''
-
-  if (!isEmailValid.value) return
-
+  infoMessage.value = ''
   loading.value = true
 
   try {
-    await apiFetch('/api/forgot-password/', {
+    const res: any = await apiFetch('/api/forgot-password/', {
       method: 'POST',
       body: { email: email.value.trim() }
     })
-
-    // Passer à l'étape 2 (OTP)
-    step.value = 2
+    startTimers(res.expires_in ?? 1800, res.resend_in ?? 60)
+    return true
   } catch (err: any) {
-    if (err?.data?.error) {
-      errorMessage.value = err.data.error
-    } else if (err?.data?.message) {
-      // Dans notre backend "Si l'email existe, un lien a été envoyé"
-      step.value = 2
-    } else {
-      errorMessage.value = nuxtT('resetPassword.networkError')
+    switch (err?.data?.error) {
+      case 'EMAIL_NOT_FOUND':
+        errorMessage.value = nuxtT('auth.emailNotFound'); break
+      case 'ACCOUNT_INACTIVE':
+        errorMessage.value = nuxtT('auth.accountInactive'); break
+      case 'EMAIL_REQUIRED':
+        errorMessage.value = nuxtT('auth.fillFields'); break
+      case 'TOO_MANY_REQUESTS':
+        resendIn.value = err.data.retry_after ?? 60   // resynchronise le compte à rebours
+        errorMessage.value = nuxtT('resetPassword.waitBeforeResend', { seconds: resendIn.value })
+        break
+      default:
+        errorMessage.value = nuxtT('resetPassword.networkError')
     }
+    return false
   } finally {
     loading.value = false
   }
 }
 
+const onEmailSubmit = async () => {
+  validationTouched.value = true
+  if (!isEmailValid.value) return
+  if (await requestCode()) step.value = 2
+}
+
+const resendCode = async () => {
+  if (!canResend.value) return
+  code.value = ''
+  if (await requestCode()) {
+    infoMessage.value = nuxtT('resetPassword.codeResent')
+  }
+}
+
 const onResetSubmit = async () => {
-  errorMessage.value = '';
+  errorMessage.value = ''
+  infoMessage.value = ''
 
   if (newPassword.value !== confirmPassword.value) {
-    errorMessage.value = nuxtT('resetPassword.passwordsDontMatch');
-    return;
-  }
-  
-  if (newPassword.value.length < 8) {
-    errorMessage.value = nuxtT('resetPassword.passwordTooShort');
-    return;
+    errorMessage.value = nuxtT('resetPassword.passwordsDontMatch')
+    return
   }
 
-  loading.value = true;
+  if (newPassword.value.length < 8) {
+    errorMessage.value = nuxtT('resetPassword.passwordTooShort')
+    return
+  }
+
+  loading.value = true
 
   try {
     await apiFetch(`/api/reset-password/`, {
       method: 'POST',
-      body: { 
+      body: {
         email: email.value.trim(),
         code: code.value.trim(),
         new_password: newPassword.value,
         confirm_password: confirmPassword.value
       }
-    });
+    })
 
-    success.value = true;
+    success.value = true
     setTimeout(() => {
-      router.push(localePath('/login'));
-    }, 3000);
+      router.push(localePath('/login'))
+    }, 3000)
   } catch (err: any) {
-    if (err?.data?.error) {
-      errorMessage.value = err.data.error;
-    } else {
-      errorMessage.value = nuxtT('resetPassword.codeExpired');
+    switch (err?.data?.error) {
+      case 'CODE_INVALID':
+        attemptsLeft.value = err.data.attempts_left
+        errorMessage.value = nuxtT('resetPassword.invalidCode', { count: err.data.attempts_left })
+        break
+      case 'TOO_MANY_ATTEMPTS':
+        locked.value = true
+        attemptsLeft.value = 0
+        errorMessage.value = nuxtT('resetPassword.tooManyAttempts')
+        break
+      case 'CODE_EXPIRED':
+        expiresIn.value = 0
+        errorMessage.value = nuxtT('resetPassword.codeExpired')
+        break
+      default:
+        errorMessage.value = err?.data?.error || nuxtT('resetPassword.codeExpired')
     }
   } finally {
-    loading.value = false;
+    loading.value = false
   }
-};
+}
 </script>
 
 <style scoped>

@@ -1416,6 +1416,13 @@ export default {
     passwordsDontMatch: "Passwords do not match.",
     passwordTooShort: "The password must be at least 8 characters long.",
     codeExpired: "Network error or expired code.",
+    validFor: "This code is still valid for",
+    resendCode: "Resend code",
+    resendIn: "Resend code in {seconds}s",
+    codeResent: "A new code has just been sent to you.",
+    waitBeforeResend: "Please wait {seconds}s before requesting another code.",
+    invalidCode: "Incorrect code. {count} attempt(s) left.",
+    tooManyAttempts: "Too many attempts. Please request a new code."
   },
   messaging: {
     inbox: "Messages",
