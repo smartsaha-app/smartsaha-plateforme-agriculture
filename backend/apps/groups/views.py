@@ -304,10 +304,11 @@ class MemberGroupViewSet(CacheInvalidationMixin, BaseModelViewSet):
 
     @action(detail=True, methods=['post'], url_path='reject')
     def reject(self, request, pk=None):
-        """Refus d'une demande par le leader → suppression."""
-        self.get_object().delete()
+        """Refus d'une demande par le leader / annulation par l'agriculteur → suppression."""
+        member = self.get_object()
+        self.perform_destroy(member)
         return Response({"status": "Demande refusée et supprimée."})
-
+        
     @action(detail=True, methods=['post'], url_path='cancel')
     def cancel(self, request, pk=None):
         """Organisation annule une invitation en attente → suppression."""
@@ -322,12 +323,12 @@ class MemberGroupViewSet(CacheInvalidationMixin, BaseModelViewSet):
         is_leader = MemberGroup.objects.filter(
             user=request.user,
             group=member.group,
-            role__role_type__in=['LEADER', 'ADMIN'],
+            role__role_type='LEADER',
             status='ACTIVE',
         ).exists()
 
         if not is_leader and not request.user.is_staff:
             return Response({"error": "Permission refusée."}, status=403)
 
-        member.delete()
+        self.perform_destroy(member)
         return Response({"status": "Invitation annulée et supprimée."})

@@ -211,16 +211,15 @@ const isCancelling    = ref(false);
 async function fetchAll() {
   isLoading.value = true;
   const userUuid = authStore.uuid;
-  if (!userUuid) return;
+  if (!userUuid) {
+    isLoading.value = false;
+    return;
+  }
 
   try {
     const data: any = await apiFetch(`/api/member-groups/?user=${userUuid}&status=PENDING`);
     const all = data.results || data || [];
-
-    // Invitations : l'organisation a initié → je dois répondre
     invitations.value  = all.filter((r: any) => r.initiated_by === 'ORGANISATION');
-
-    // Demandes : j'ai initié → en attente de validation
     sentRequests.value = all.filter((r: any) => r.initiated_by === 'USER');
   } catch (err) {
     console.error("Erreur fetchAll:", err);
@@ -249,13 +248,12 @@ async function confirmCancel() {
   if (!selectedRequest.value) return;
   isCancelling.value = true;
   try {
-    // L'agriculteur annule sa propre demande → endpoint reject (suppression)
     await apiFetch(`/api/member-groups/${selectedRequest.value.uuid}/reject/`, { method: 'POST' });
-    sentRequests.value = sentRequests.value.filter(r => r.uuid !== selectedRequest.value.uuid);
     selectedRequest.value = null;
+    await fetchAll();   // le serveur est la source de vérité
   } catch (err: any) {
-    if (err?.response?.status === 404) {
-      // La demande n'existe plus : fermer la modale et recharger la liste
+    const status = err?.response?.status ?? err?.statusCode;
+    if (status === 404) {
       selectedRequest.value = null;
       await fetchAll();
     } else {
