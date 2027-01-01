@@ -127,12 +127,27 @@
               </div>
 
               <div class="bubble-wrap" :class="msg.role === 'user' ? 'items-end' : 'items-start'">
-                <div class="bubble" :class="msg.role === 'user' ? 'bubble-user' : 'bubble-ai'">
-                  <span v-html="formatMessage(msg.content)"></span>
+                <div v-if="msg.error" class="bubble bubble-ai bubble-error">
+                  <div class="flex items-start gap-2">
+                    <i class="bx bx-error-circle text-rose-500 text-lg flex-shrink-0"></i>
+                    <span>{{ msg.content }}</span>
+                  </div>
+                  <button v-if="msg.retryable" @click="sendMessage(msg)" :disabled="isLoading" class="retry-btn">
+                    <i class="bx bx-refresh text-base"></i>
+                    {{ $t('sesilyChat.retry') }}
+                  </button>
+                  <NuxtLink v-if="msg.upgrade" :to="localePath(upgradePath)" class="retry-btn upgrade-btn">
+                    <i class="bx bx-crown text-base"></i>
+                    {{ $t('sesilyChat.upgrade') }}
+                  </NuxtLink>
+                </div>
+                <div v-else class="bubble" :class="msg.role === 'user' ? 'bubble-user' : 'bubble-ai'">
+                  <div v-if="msg.role === 'assistant'" class="sesily-md" v-html="renderMarkdown(msg.content)"></div>
+                  <span v-else v-html="renderUserText(msg.content)"></span>
                 </div>
 
                 <!-- AI actions row -->
-                <div v-if="msg.role === 'assistant'" class="msg-actions">
+                <div v-if="msg.role === 'assistant' && !msg.error" class="msg-actions">
                   <div class="flex items-center gap-1.5 flex-wrap">
                     <span v-if="msg.metadata?.intent" class="meta-chip">
                       <i class="bx bx-target-lock text-xs"></i>
@@ -161,10 +176,13 @@
             <div class="ai-avatar">
               <i class="bx bx-leaf text-white"></i>
             </div>
-            <div class="bubble bubble-ai bubble-typing">
-              <span class="dot"></span>
-              <span class="dot"></span>
-              <span class="dot"></span>
+            <div class="flex flex-col items-start gap-1.5">
+              <div class="bubble bubble-ai bubble-typing">
+                <span class="dot"></span>
+                <span class="dot"></span>
+                <span class="dot"></span>
+              </div>
+              <p v-if="isSlow" class="slow-hint">{{ $t('sesilyChat.slow') }}</p>
             </div>
           </div>
 
@@ -190,15 +208,6 @@
 
             <div class="flex flex-col gap-3 mb-4">
               <div class="select-group">
-                <label>{{ t('parcels') }}</label>
-                <select v-model="selectedParcel">
-                  <option value="">-- {{ t('allParcels') }} --</option>
-                  <option v-for="p in parcels.filter(p => p != null)" :key="p.uuid" :value="p.uuid">
-                    {{ p.parcel_name }}
-                  </option>
-                </select>
-              </div>
-              <div class="select-group">
                 <label>{{ t('crops') }}</label>
                 <select v-model="selectedCrop">
                   <option value="">-- {{ selectedParcel ? t('parcelCrops') : t('allCrops') }} --</option>
@@ -217,6 +226,25 @@
             </div>
           </div>
         </transition>
+
+        <!-- Parcelle : sa position donne à Sesily la météo et le climat locaux -->
+        <div v-if="parcels.length" class="parcel-bar" :class="{ 'parcel-bar--on': selectedParcel }">
+          <i class="bx bx-map-pin text-base"></i>
+          <select v-model="selectedParcel" :disabled="isLoading" class="parcel-select" :aria-label="t('parcels')">
+            <option value="">{{ $t('sesilyChat.noParcel') }}</option>
+            <option v-for="p in parcels" :key="p.uuid" :value="p.uuid">{{ p.parcel_name }}</option>
+          </select>
+          <span class="parcel-hint">
+            {{ selectedParcel ? $t('sesilyChat.parcelOn') : $t('sesilyChat.parcelOff') }}
+          </span>
+        </div>
+
+        <!-- Offre Gratuite : messages Sesily restants -->
+        <div v-if="isFree && quota" class="quota-bar" :class="{ 'quota-bar--out': isUsedUp }">
+          <i class="bx bx-crown"></i>
+          <span>{{ isUsedUp ? $t('sesilyChat.freeUsedUp') : $t('sesilyChat.freeLeft', { n: quota.remaining }) }}</span>
+          <NuxtLink :to="localePath(upgradePath)" class="quota-link">{{ $t('sesilyChat.upgrade') }}</NuxtLink>
+        </div>
 
         <!-- Input bar -->
         <div class="input-bar" :class="{ 'input-bar--focused': isInputFocused }">
@@ -240,13 +268,13 @@
             rows="1"
             :placeholder="t('ask')"
             class="chat-input"
-            :disabled="isLoading"
+            :disabled="isLoading || isUsedUp"
           ></textarea>
 
           <button
             @click="sendMessage()"
             class="send-btn"
-            :disabled="!inputMessage.trim() || isLoading"
+            :disabled="!inputMessage.trim() || isLoading || isUsedUp"
           >
             <i v-if="!isLoading" class="bx bx-up-arrow-alt text-xl"></i>
             <div v-else class="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
@@ -267,6 +295,7 @@ const { t: tr } = useI18n()
 import { ref, computed, nextTick, onMounted, watch } from 'vue';
 import { useAuthStore } from '~/stores/auth';
 import { useApi } from '~/composables/useApi';
+import { renderMarkdown, renderUserText, describeError, useSlowHint, useSesilyQuota } from '~/composables/useSesilyChat';
 
 const authStore = useAuthStore();
 const { apiFetch } = useApi();
@@ -307,6 +336,9 @@ const isLoading    = ref(false);
 const showWelcome  = ref(true);
 const isMounted    = ref(false);
 const isInputFocused = ref(false);
+const isSlow       = useSlowHint(isLoading);
+const localePath   = useLocalePath();
+const { quota, isFree, isUsedUp, upgradePath, update: updateQuota } = useSesilyQuota();
 
 // ─── Quick suggestions ─────────────────────────────────────────────
 const suggestions = [
@@ -335,13 +367,18 @@ onMounted(async () => {
 
   fetchSessions();
 
-  if (!cachedParcels.value.length) {
-    try {
-      const res: any = await apiFetch('/api/parcels/');
-      cachedParcels.value = (res.results || res || []).filter(Boolean);
-    } catch { cachedParcels.value = []; }
-  }
+  // Affiche le cache tout de suite, puis recharge : une parcelle créée depuis
+  // doit apparaître dans la liste.
   parcels.value = cachedParcels.value;
+  try {
+    const res: any = await apiFetch('/api/parcels/');
+    cachedParcels.value = (res.results || res || []).filter(Boolean);
+  } catch { /* on garde le cache */ }
+  parcels.value = cachedParcels.value;
+  // Une seule parcelle : on la choisit pour que Sesily réponde localement.
+  if (parcels.value.length === 1 && !selectedParcel.value && !currentSessionId.value) {
+    selectedParcel.value = parcels.value[0].uuid;
+  }
 
   if (!cachedCrops.value.length) {
     try {
@@ -358,6 +395,7 @@ async function fetchSessions() {
   try {
     const data: any = await apiFetch('/api/v2/smart-assistant/sessions/');
     sessions.value = data.sessions || [];
+    updateQuota(data);
   } catch (err) {
     console.error('Failed to load sessions:', err);
   } finally {
@@ -373,6 +411,7 @@ async function loadSessionDetail(sessionId: string) {
   messages.value = [];
   try {
     const data: any = await apiFetch(`/api/v2/smart-assistant/sessions/${sessionId}/`);
+    selectedParcel.value = data.session?.parcel_id || '';
     if (data.messages) {
       messages.value = data.messages;
       await nextTick();
@@ -411,22 +450,6 @@ async function fetchParcelCrops(parcelId: string) {
 
 watch(selectedParcel, (v) => { fetchParcelCrops(v); selectedCrop.value = ''; });
 
-// ─── Message formatting ────────────────────────────────────────────
-function formatMessage(text: string) {
-  if (!text) return '';
-  return text
-    .replace(/^### (.*$)/gim, '<h3 class="text-base font-bold mt-3 mb-1 text-[#112830]">$1</h3>')
-    .replace(/^## (.*$)/gim,  '<h2 class="text-lg font-bold mt-4 mb-2 text-[#112830]">$1</h2>')
-    .replace(/^# (.*$)/gim,   '<h1 class="text-xl font-bold mt-4 mb-2 text-[#112830]">$1</h1>')
-    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*(.*?)\*/g,     '<em>$1</em>')
-    .replace(/^\s*[-*+]\s+(.*)$/gim, '<li class="ml-5 list-disc mb-1 leading-relaxed">$1</li>')
-    .replace(/^\s*\d+\.\s+(.*)$/gim, '<li class="ml-5 list-decimal mb-1 leading-relaxed">$1</li>')
-    .replace(/\n/g, '<br>')
-    .replace(/<\/li><br>/g, '</li>')
-    .replace(/<br><li/g, '<li');
-}
-
 function scrollToBottom() {
   if (chatContainer.value) {
     chatContainer.value.scrollTo({ top: chatContainer.value.scrollHeight, behavior: 'smooth' });
@@ -434,19 +457,26 @@ function scrollToBottom() {
 }
 
 // ─── Send message ──────────────────────────────────────────────────
-async function sendMessage() {
-  if (!inputMessage.value.trim() || isLoading.value) return;
+// `failed` : bulle d'erreur dont on renvoie la question (bouton Réessayer).
+async function sendMessage(failed?: any) {
+  if (isLoading.value) return;
+  let userMessage: string;
+  if (failed) {
+    userMessage = failed.retryText;
+    messages.value = messages.value.filter(m => m !== failed);
+  } else {
+    if (!inputMessage.value.trim()) return;
+    userMessage = inputMessage.value;
+    messages.value.push({ role: 'user', content: userMessage });
+    inputMessage.value = '';
+    if (inputRef.value) inputRef.value.style.height = 'auto';
+  }
   showWelcome.value = false;
-
-  const userMessage = inputMessage.value;
-  messages.value.push({ role: 'user', content: userMessage });
-  inputMessage.value = '';
-  if (inputRef.value) inputRef.value.style.height = 'auto';
+  isLoading.value = true; // avant tout await : bloque un double envoi
   await nextTick();
   scrollToBottom();
 
   try {
-    isLoading.value = true;
     const data: any = await apiFetch('/api/v2/smart-assistant/', {
       method: 'POST',
       body: {
@@ -459,11 +489,10 @@ async function sendMessage() {
     });
     isLoading.value = false;
 
+    updateQuota(data);
     if (data.answer) {
-      if (!currentSessionId.value) {
-        currentSessionId.value = data.session_id;
-        fetchSessions();
-      }
+      currentSessionId.value = data.session_id;
+      if (!sessions.value.some(s => s.id === data.session_id)) fetchSessions();
       messages.value.push({
         id: data.message_id,
         role: 'assistant',
@@ -476,7 +505,14 @@ async function sendMessage() {
     }
   } catch (err: any) {
     isLoading.value = false;
-    messages.value.push({ role: 'assistant', content: t('errAssistant') });
+    updateQuota(err);
+    const e = describeError(err, nuxtT);
+    // La conversation a pu être créée avant l'échec : on la garde pour la suite.
+    if (e.sessionId && !currentSessionId.value) currentSessionId.value = e.sessionId;
+    messages.value.push({
+      role: 'assistant', error: true, content: e.text,
+      retryable: e.retryable, retryText: userMessage, upgrade: e.upgrade,
+    });
   }
   await nextTick();
   scrollToBottom();
@@ -703,6 +739,34 @@ const formatBold = (text: string) => text.replace(/\*(.*?)\*/g, '<strong>$1</str
   box-shadow: 0 2px 8px rgba(0,0,0,0.05);
   border: 1px solid #f1f5f9;
 }
+.bubble-error {
+  background: #fff1f2;
+  border-color: #fecdd3;
+  color: #9f1239;
+}
+.retry-btn {
+  margin-top: 0.6rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.8rem;
+  border-radius: 10px;
+  background: #fff;
+  border: 1px solid #fecdd3;
+  color: #be123c;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.retry-btn:hover:not(:disabled) { background: #be123c; color: #fff; border-color: #be123c; }
+.retry-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.slow-hint {
+  max-width: 320px;
+  font-size: 0.72rem;
+  color: #64748b;
+  line-height: 1.45;
+}
 .bubble-typing {
   display: flex;
   align-items: center;
@@ -849,6 +913,46 @@ const formatBold = (text: string) => text.replace(/\*(.*?)\*/g, '<strong>$1</str
   margin: 0 auto;
 }
 
+.quota-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  margin: 0 0 0.5rem 0.25rem;
+  font-size: 0.75rem;
+  color: #64748b;
+}
+.quota-bar--out { color: #b45309; font-weight: 600; }
+.quota-link { font-weight: 800; color: #10b481; }
+.quota-link:hover { text-decoration: underline; }
+.upgrade-btn { margin-left: 0.35rem; border-color: #a7f3d0; color: #059669; text-decoration: none; }
+.upgrade-btn:hover { background: #10b481 !important; border-color: #10b481 !important; color: #fff !important; }
+.parcel-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.5rem 0.25rem;
+  color: #94a3b8;
+  font-size: 0.75rem;
+  flex-wrap: wrap;
+}
+.parcel-bar--on { color: #10b481; }
+.parcel-select {
+  padding: 0.3rem 1.75rem 0.3rem 0.65rem;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  color: #112830;
+  font-weight: 700;
+  font-size: 0.75rem;
+  cursor: pointer;
+  outline: none;
+  max-width: 220px;
+}
+.parcel-bar--on .parcel-select { border-color: #10b481; }
+.parcel-select:focus { border-color: #10b481; }
+.parcel-select:disabled { opacity: 0.6; cursor: not-allowed; }
+.parcel-hint { color: #94a3b8; font-weight: 500; }
 .input-bar {
   display: flex;
   align-items: flex-end;

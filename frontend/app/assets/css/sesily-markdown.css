@@ -1,0 +1,29 @@
+/* Réponses Markdown de Sesily AI (le reset Tailwind retire les styles par défaut). */
+.sesily-md { line-height: 1.6; overflow-wrap: anywhere; }
+.sesily-md > :first-child { margin-top: 0; }
+.sesily-md > :last-child { margin-bottom: 0; }
+.sesily-md p { margin: 0.5em 0; }
+.sesily-md h1, .sesily-md h2, .sesily-md h3, .sesily-md h4 {
+  font-weight: 700; color: #112830; margin: 0.9em 0 0.4em; line-height: 1.3;
+}
+.sesily-md h1 { font-size: 1.2rem; }
+.sesily-md h2 { font-size: 1.1rem; }
+.sesily-md h3, .sesily-md h4 { font-size: 1rem; }
+.sesily-md ul, .sesily-md ol { margin: 0.5em 0; padding-left: 1.4em; }
+.sesily-md ul { list-style: disc; }
+.sesily-md ol { list-style: decimal; }
+.sesily-md li { margin: 0.2em 0; }
+.sesily-md strong { font-weight: 700; }
+.sesily-md a { color: #059669; text-decoration: underline; }
+.sesily-md code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85em; background: rgba(17, 40, 48, 0.06);
+  padding: 0.1em 0.35em; border-radius: 4px;
+}
+.sesily-md pre { background: rgba(17, 40, 48, 0.06); padding: 0.75em; border-radius: 8px; overflow-x: auto; }
+.sesily-md pre code { background: none; padding: 0; }
+.sesily-md blockquote { border-left: 3px solid #10b481; padding-left: 0.75em; color: #475569; margin: 0.5em 0; }
+.sesily-md hr { border: 0; border-top: 1px solid #e2e8f0; margin: 0.8em 0; }
+.sesily-md table { border-collapse: collapse; margin: 0.5em 0; font-size: 0.9em; display: block; overflow-x: auto; }
+.sesily-md th, .sesily-md td { border: 1px solid #e2e8f0; padding: 0.3em 0.6em; text-align: left; }
+.sesily-md th { background: #f8fafc; font-weight: 700; }
