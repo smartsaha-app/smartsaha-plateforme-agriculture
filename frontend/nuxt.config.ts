@@ -6,7 +6,15 @@ export default defineNuxtConfig({
   devtools: { enabled: true },
 
   // Leaflet CSS global (controls zoom, popups, tiles)
-  css: ['leaflet/dist/leaflet.css'],
+  css: ['leaflet/dist/leaflet.css', '~/assets/css/sesily-markdown.css'],
+
+  // Pré-bundlés au démarrage : sinon Vite les découvre en pleine navigation,
+  // recharge ses dépendances et la page charge deux copies de Vue.
+  vite: {
+    optimizeDeps: {
+      include: ['marked', 'dompurify'],
+    },
+  },
 
   modules: [
     '@nuxtjs/tailwindcss',

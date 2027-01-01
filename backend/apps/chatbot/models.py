@@ -205,6 +205,15 @@ class ChatSession(models.Model):
         default='fr',
     )
     is_active = models.BooleanField(default=True)
+    # Session côté Sesily AI : temporaire (perdue à chaque redémarrage de Sesily),
+    # recréée au besoin. Ne jamais l'exposer au navigateur.
+    sesily_session_id = models.CharField(max_length=64, blank=True, default='')
+    # Dernière position envoyée à Sesily ({'lat', 'lon'}), pour ne la renvoyer
+    # que lorsqu'elle change.
+    sesily_location = models.JSONField(null=True, blank=True)
+    # Contexte SmartSaha (parcelle, cultures) déjà transmis à la session Sesily,
+    # pour ne le renvoyer que s'il change ou si la session est recréée.
+    sesily_context = models.TextField(blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
