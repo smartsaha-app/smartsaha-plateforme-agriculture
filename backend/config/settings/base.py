@@ -117,6 +117,10 @@ REST_FRAMEWORK = {
     # 'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     # 'PAGE_SIZE': 20,
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+    # Limites par utilisateur (ScopedRateThrottle), appliquées vue par vue.
+    'DEFAULT_THROTTLE_RATES': {
+        'sesily': os.getenv('SESILY_RATE_LIMIT', '30/hour'),
+    },
 }
 
 # ── SPECTACULAR SETTINGS ─────────────────────────────
@@ -207,6 +211,13 @@ WEATHER_API_KEY    = os.getenv('WEATHER_API_KEY')
 GEMINI_API_KEY     = os.getenv('GEMINI_API_KEY')
 MISTRAL_API_KEY    = os.getenv('MISTRAL_API_KEY')
 OPENROUTER_API_KEY = os.getenv('OPENROUTER_API_KEY')
+
+# ── SESILY AI (assistant agronome externe) ────────────
+# Si SESILY_API_URL est vide, le chat retombe sur l'ancien SmartAssistant.
+SESILY_API_URL = os.getenv('SESILY_API_URL', '').rstrip('/')
+SESILY_TIMEOUT = int(os.getenv('SESILY_TIMEOUT', '190'))  # secondes, >= 180
+# Offre Gratuite : nombre total de réponses Sesily (à vie) avant de passer Pro.
+SESILY_FREE_MESSAGE_LIMIT = int(os.getenv('SESILY_FREE_MESSAGE_LIMIT', '2'))
 
 # Payments API Keys
 STRIPE_SECRET_KEY = os.getenv('STRIPE_SECRET_KEY')

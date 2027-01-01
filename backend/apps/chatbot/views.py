@@ -25,6 +25,8 @@ import json
 import logging
 
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 
 logger = logging.getLogger(__name__)
 from django.http import JsonResponse
@@ -36,6 +38,7 @@ from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiTypes
@@ -48,6 +51,8 @@ from apps.chatbot.services import (
     SmartAssistant,
 )
 from apps.chatbot.models import ChatSession, ChatMessage, ChatFeedback, KnowledgeEntry
+from apps.chatbot import sesily_client
+from apps.chatbot.sesily_client import SesilyClient, SesilyError
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Instances partagées — instanciées à la demande (lazy)
@@ -82,11 +87,19 @@ class SmartAssistantViewSet(viewsets.ViewSet):
     - Contexte RAG enrichi (parcelle + KB FOFIFA/FAOSTAT + alertes)
     - Feedback utilisateur
     """
+    throttle_scope = 'sesily'
+
     def get_permissions(self):
         """Gestion dynamique des permissions."""
         if self.action == 'ask_public':
             return [AllowAny()]
         return [IsAuthenticated()]
+
+    def get_throttles(self):
+        """Chaque message Sesily coûte des crédits LLM : limite par utilisateur."""
+        if self.action == 'create' and sesily_client.is_configured():
+            return [ScopedRateThrottle()]
+        return []
 
     @extend_schema(
         summary="Poser une question intelligente (Smart Assistant)",
@@ -102,6 +115,9 @@ class SmartAssistantViewSet(viewsets.ViewSet):
                 {'error': 'Le champ "question" est requis'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        if sesily_client.is_configured():
+            return self._create_with_sesily(request, question)
 
         session_id = request.data.get('session_id')
         parcel_id = request.data.get('parcel_id')
@@ -289,6 +305,7 @@ class SmartAssistantViewSet(viewsets.ViewSet):
         ).order_by('-updated_at')[:20]
 
         return Response({
+            'quota': self._sesily_quota(request.user) if sesily_client.is_configured() else None,
             'sessions': [
                 {
                     'id': str(s.uuid),
@@ -420,6 +437,283 @@ class SmartAssistantViewSet(viewsets.ViewSet):
         })
 
     # ── Méthodes utilitaires ─────────────────────────────────────────────────
+
+    # ── Sesily AI ─────────────────────────────────────────────────────────
+    # Les codes d'erreur sont relus par le frontend pour afficher un message
+    # traduit ; `retryable` dit s'il faut proposer un bouton « Réessayer ».
+    _SESILY_ERRORS = {
+        'invalid':         (status.HTTP_400_BAD_REQUEST, False),
+        'busy':            (status.HTTP_409_CONFLICT, False),
+        'timeout':         (status.HTTP_504_GATEWAY_TIMEOUT, True),
+        'llm_unavailable': (status.HTTP_502_BAD_GATEWAY, True),
+        'session_lost':    (status.HTTP_502_BAD_GATEWAY, True),
+        'upstream':        (status.HTTP_502_BAD_GATEWAY, True),
+    }
+
+    def _create_with_sesily(self, request, question):
+        """Envoie la question à Sesily AI et enregistre l'échange."""
+        if len(question) > sesily_client.MAX_MESSAGE_LENGTH:
+            return Response(
+                {'error': 'Message trop long (8000 caractères maximum).',
+                 'code': 'invalid', 'retryable': False},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        user = request.user
+        quota = self._sesily_quota(user)
+        if quota['remaining'] == 0:
+            return Response(
+                {'error': 'Limite de messages Sesily atteinte (offre Gratuite). '
+                          'Passez à Pro pour continuer.',
+                 'code': 'PLAN_LIMIT_SESILY', 'retryable': False, 'quota': quota},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        parcel = self._accessible_parcel(user, request.data.get('parcel_id'))
+        session = self._find_session(user, request.data.get('session_id'))
+        if session is None:
+            session = ChatSession.objects.create(user=user, parcel=parcel)
+        elif parcel and session.parcel_id != parcel.pk:
+            # L'utilisateur a choisi une autre parcelle : la position suivra.
+            session.parcel = parcel
+            session.save(update_fields=['parcel', 'updated_at'])
+
+        started = timezone.now()
+        try:
+            context = self._sesily_context(session, request.data.get('crop_name'))
+            data = self._ask_sesily(SesilyClient(), session, question, context)
+        except SesilyError as e:
+            http_status, retryable = self._SESILY_ERRORS.get(
+                e.code, (status.HTTP_502_BAD_GATEWAY, True))
+            logger.warning('Sesily error for session %s: %s (%s)',
+                           session.uuid, e.code, e.message)
+            return Response(
+                {'error': e.message, 'code': e.code, 'retryable': retryable,
+                 'session_id': str(session.uuid)},
+                status=http_status,
+            )
+        elapsed_ms = int((timezone.now() - started).total_seconds() * 1000)
+
+        language = session.language
+        try:
+            from apps.chatbot.intent_detector import IntentDetector
+            language = IntentDetector().detect_language(question) or language
+        except Exception:
+            pass
+
+        # Les deux messages ne sont enregistrés qu'après une réponse réussie :
+        # en cas d'échec, le frontend propose de renvoyer le même message.
+        with transaction.atomic():
+            ChatMessage.objects.create(session=session, role='user', content=question)
+            assistant_msg = ChatMessage.objects.create(
+                session=session,
+                role='assistant',
+                content=data['reply'],
+                metadata={
+                    'provider': 'sesily',
+                    'language': language,
+                    'response_time_ms': elapsed_ms,
+                    'location': data.get('location'),
+                    'profile': data.get('profile') or {},
+                    'data_used': data.get('data_used') or {},
+                },
+            )
+            session.auto_title()
+            if session.language != language:
+                session.language = language
+                session.save(update_fields=['language'])
+
+        return Response({
+            'answer': data['reply'],
+            'session_id': str(session.uuid),
+            'message_id': assistant_msg.pk,
+            'meta': {
+                'intent': None,
+                'language': language,
+                'provider': 'sesily',
+                'model': 'sesily',
+                'response_time_ms': elapsed_ms,
+                'context_used': bool(data.get('data_used', {}).get('environment')),
+                'session_title': session.title,
+            },
+            'location': data.get('location'),
+            'profile': data.get('profile') or {},
+            'data_used': data.get('data_used') or {},
+            'quota': self._sesily_quota(user),
+            'timestamp': timezone.now().isoformat(),
+            'search_enabled': False,
+            'sources': [],
+        })
+
+    @staticmethod
+    def _sesily_quota(user):
+        """
+        Offre Gratuite : SESILY_FREE_MESSAGE_LIMIT réponses Sesily au total, à vie.
+        Seules les réponses réussies comptent, y compris dans les conversations
+        supprimées (suppression douce), pour que le compteur ne se remette pas à zéro.
+        Pro et administrateurs : illimité (remaining = None).
+        """
+        from django.conf import settings
+        if user.is_pro_active() or user.is_staff or getattr(user, 'role', None) == 'ADMIN':
+            return {'plan': 'PRO', 'limit': None, 'used': None, 'remaining': None}
+        limit = settings.SESILY_FREE_MESSAGE_LIMIT
+        used = ChatMessage.objects.filter(
+            session__user=user, role='assistant', metadata__provider='sesily').count()
+        return {'plan': 'FREE', 'limit': limit, 'used': used,
+                'remaining': max(limit - used, 0)}
+
+    @staticmethod
+    def _ask_sesily(client, session, question, context=''):
+        """
+        Pose la question sur la session Sesily de cette conversation.
+        Crée la session si besoin, met la position à jour si la parcelle a
+        changé, et se rétablit UNE fois si Sesily a perdu la session (404).
+        Le contexte SmartSaha (cultures…) précède la question quand Sesily ne
+        l'a pas encore reçu : nouvelle session, ou contexte modifié.
+        Les timeouts ne sont jamais relancés : la requête peut encore tourner.
+        """
+        location = SmartAssistantViewSet._session_location(session)
+
+        def start_new_session():
+            created = client.create_session(location)
+            session.sesily_session_id = created['session_id']
+            session.sesily_location = location
+            session.sesily_context = ''  # la nouvelle session ne sait rien
+            session.save(update_fields=[
+                'sesily_session_id', 'sesily_location', 'sesily_context', 'updated_at'])
+
+        def send():
+            message = question
+            if context and context != session.sesily_context:
+                message = SmartAssistantViewSet._with_context(context, question)
+            data = client.chat(session.sesily_session_id, message)
+            # Contexte mémorisé seulement s'il est vraiment parti (ou vidé).
+            delivered = context if (message != question or not context) else session.sesily_context
+            if session.sesily_context != delivered:
+                session.sesily_context = delivered
+                session.save(update_fields=['sesily_context', 'updated_at'])
+            return data
+
+        fresh = False
+        if not session.sesily_session_id:
+            start_new_session()
+            fresh = True
+        elif location and location != session.sesily_location:
+            try:
+                client.set_location(session.sesily_session_id, location)
+                session.sesily_location = location
+                session.save(update_fields=['sesily_location', 'updated_at'])
+            except SesilyError as e:
+                if e.code != 'session_lost':
+                    raise
+                start_new_session()
+                fresh = True
+
+        try:
+            return send()
+        except SesilyError as e:
+            if e.code != 'session_lost' or fresh:
+                raise
+        start_new_session()
+        return send()
+
+    # Le contexte est écrit en anglais et balisé comme venant de l'application,
+    # avec la consigne de répondre dans la langue du message de l'agriculteur.
+    _CONTEXT_HEADER = (
+        "[Context from the SmartSaha app, not written by the farmer. "
+        "Use it as facts about the farm. Reply in the language of the "
+        "farmer's message below.]"
+    )
+
+    @staticmethod
+    def _with_context(context, question):
+        message = (f"{SmartAssistantViewSet._CONTEXT_HEADER}\n{context}\n\n"
+                   f"Farmer's message:\n{question}")
+        # Sesily refuse plus de 8000 caractères : la question passe avant le contexte.
+        if len(message) > sesily_client.MAX_MESSAGE_LENGTH:
+            return question
+        return message
+
+    @staticmethod
+    def _sesily_context(session, crop_name=None):
+        """
+        Faits connus de SmartSaha que Sesily ne peut pas deviner : la parcelle
+        et ses cultures (nom, dates, stade), et la culture choisie dans le chat.
+        Sesily en déduit les calendriers culturaux et les besoins en eau FAO-56.
+        """
+        lines = []
+        parcel = session.parcel
+        if parcel:
+            area = parcel.area_ha
+            size = f", {round(area, 2):g} ha" if area else ''
+            lines.append(f'Field: "{parcel.parcel_name}"{size}.')
+            from apps.crops.models import ParcelCrop
+            plantings = (ParcelCrop.objects.filter(parcel=parcel)
+                         .select_related('crop', 'crop__variety', 'status')
+                         .order_by('-planting_date')[:8])
+            crops = []
+            for pc in plantings:
+                name = pc.crop.name
+                if pc.crop.variety_id and pc.crop.variety.name:
+                    name += f" (variety {pc.crop.variety.name})"
+                details = [f"planted {pc.planting_date.isoformat()}"]
+                if pc.harvest_date:
+                    details.append(f"expected harvest {pc.harvest_date.isoformat()}")
+                if pc.status_id:
+                    details.append(f"stage {pc.status.name}")
+                if pc.area:
+                    details.append(f"{pc.area:g} ha")
+                crops.append(f"{name} ({', '.join(details)})")
+            if crops:
+                lines.append('Crops on this field: ' + '; '.join(crops) + '.')
+            else:
+                lines.append('No crops recorded on this field yet.')
+        crop_name = (crop_name or '').strip()
+        if crop_name:
+            lines.append(f'The farmer selected this crop for the question: {crop_name[:100]}.')
+        return '\n'.join(lines)
+
+    @staticmethod
+    def _session_location(session):
+        """
+        Position à donner à Sesily : centre de la parcelle liée, sinon la
+        dernière position connue de la conversation (p. ex. des coordonnées
+        écrites par l'agriculteur), utile quand une session doit être recréée.
+        """
+        if session.parcel_id:
+            center = session.parcel.get_center()
+            if center:
+                return {'lat': center['lat'], 'lon': center['lng']}
+        last = (session.messages.filter(role='assistant', metadata__provider='sesily')
+                .order_by('-created_at').values_list('metadata', flat=True).first())
+        loc = (last or {}).get('location')
+        if isinstance(loc, dict) and loc.get('lat') is not None and loc.get('lon') is not None:
+            return {'lat': loc['lat'], 'lon': loc['lon']}
+        return session.sesily_location
+
+    @staticmethod
+    def _find_session(user, session_id):
+        """Session active appartenant à cet utilisateur, sinon None."""
+        if not session_id:
+            return None
+        try:
+            return ChatSession.objects.filter(
+                uuid=session_id, user=user, is_active=True).first()
+        except (ValueError, DjangoValidationError):
+            return None
+
+    @staticmethod
+    def _accessible_parcel(user, parcel_id):
+        """Parcelle de l'utilisateur (ou toute parcelle pour un admin), sinon None."""
+        if not parcel_id:
+            return None
+        from apps.parcels.models import Parcel
+        qs = Parcel.objects.filter(uuid=parcel_id)
+        if not (user.is_staff or getattr(user, 'role', None) == 'ADMIN'):
+            qs = qs.filter(owner=user)
+        try:
+            return qs.first()
+        except (ValueError, DjangoValidationError):
+            return None
 
     @staticmethod
     def _get_or_create_session(user, session_id=None, parcel_id=None):

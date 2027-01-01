@@ -29,7 +29,25 @@
               : 'bg-white text-gray-800 rounded-bl-none border border-gray-100',
           ]"
         >
-          <span v-html="formatMessage(msg.text)"></span>
+          <template v-if="msg.error">
+            <div class="flex items-start gap-2 text-rose-700">
+              <i class="bx bx-error-circle text-lg flex-shrink-0"></i>
+              <span>{{ msg.text }}</span>
+            </div>
+            <button
+              v-if="msg.retryable"
+              @click="sendMessage(msg)"
+              :disabled="isLoading"
+              class="mt-2 inline-flex items-center gap-1 px-3 py-1 rounded-lg border border-rose-200 text-rose-700 text-xs font-bold hover:bg-rose-600 hover:text-white transition disabled:opacity-50"
+            >
+              <i class="bx bx-refresh text-base"></i>{{ $t('sesilyChat.retry') }}
+            </button>
+            <NuxtLink v-if="msg.upgrade" :to="localePath(upgradePath)" class="mt-2 ml-1 inline-flex items-center gap-1 px-3 py-1 rounded-lg border border-emerald-200 text-emerald-700 text-xs font-bold hover:bg-emerald-600 hover:text-white transition">
+              <i class="bx bx-crown text-base"></i>{{ $t('sesilyChat.upgrade') }}
+            </NuxtLink>
+          </template>
+          <div v-else-if="msg.sender === 'ai'" class="sesily-md" v-html="renderMarkdown(msg.text)"></div>
+          <span v-else v-html="renderUserText(msg.text)"></span>
         </div>
       </div>
 
@@ -41,6 +59,15 @@
             <span class="w-1.5 h-1.5 bg-[#10b481] rounded-full animate-bounce [animation-delay:-0.15s]"></span>
             <span class="w-1.5 h-1.5 bg-[#10b481] rounded-full animate-bounce"></span>
           </div>
+        </div>
+      </div>
+      <p v-if="isLoading && isSlow" class="text-xs text-gray-500 max-w-sm pl-1">{{ $t('sesilyChat.slow') }}</p>
+      <div v-if="isFree && quota" class="flex justify-center">
+        <div class="inline-flex items-center gap-2 flex-wrap justify-center px-4 py-2 rounded-full text-xs font-semibold"
+             :class="isUsedUp ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-gray-100 text-gray-500'">
+          <i class="bx bx-crown"></i>
+          <span>{{ isUsedUp ? $t('sesilyChat.freeUsedUp') : $t('sesilyChat.freeLeft', { n: quota.remaining }) }}</span>
+          <NuxtLink :to="localePath(upgradePath)" class="font-black text-[#10b481] hover:underline">{{ $t('sesilyChat.upgrade') }}</NuxtLink>
         </div>
       </div>
     </div>
@@ -80,14 +107,15 @@
       <div class="max-w-4xl w-full flex items-center bg-gray-50 rounded-2xl border border-gray-200 p-1 focus-within:border-[#10b481] focus-within:ring-4 focus-within:ring-[#10b481]/5 transition-all">
         <input
           v-model="inputMessage"
-          @keyup.enter="sendMessage"
+          :disabled="isUsedUp"
+          @keyup.enter="sendMessage()"
           type="text"
           :placeholder="$t('sharedAssistantAssistantparcel.writeAMessageToSesilyAi')"
           class="flex-1 p-3 bg-transparent text-gray-800 placeholder-gray-400 outline-none font-medium"
         />
         <button
-          @click="sendMessage"
-          :disabled="!inputMessage.trim() || isLoading"
+          @click="sendMessage()"
+          :disabled="!inputMessage.trim() || isLoading || isUsedUp"
           class="bg-[#112830] text-white p-3 rounded-xl hover:bg-black transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed group"
         >
           <i class="bx bx-up-arrow-alt text-2xl group-hover:scale-110 transition-transform"></i>
@@ -99,8 +127,9 @@
 
 <script setup lang="ts">
 const { t: tr } = useI18n()
-import { ref, nextTick } from "vue";
+import { ref, nextTick, onMounted } from "vue";
 import { useApi } from "~/composables/useApi";
+import { renderMarkdown, renderUserText, describeError, useSlowHint, useSesilyQuota } from "~/composables/useSesilyChat";
 
 const props = defineProps<{
   parcelId: string | string[];
@@ -108,10 +137,16 @@ const props = defineProps<{
 
 const { apiFetch } = useApi();
 
-const messages = ref<{ sender: string; text: string }[]>([]);
+const messages = ref<any[]>([]);
 const inputMessage = ref("");
 const chatContainer = ref<HTMLElement | null>(null);
 const isLoading = ref(false);
+const isSlow = useSlowHint(isLoading);
+const localePath = useLocalePath();
+const { quota, isFree, isUsedUp, upgradePath, update: updateQuota, refresh: refreshQuota } = useSesilyQuota();
+onMounted(refreshQuota);
+// Conversation côté serveur : renvoyée à chaque message pour garder le contexte.
+const sessionId = ref<string | null>(null);
 const showWelcome = ref(true);
 
 const modulesList = [
@@ -124,13 +159,6 @@ const modulesList = [
 ];
 const selectedModules = ref<string[]>(["Parcelle", "Culture", tr('dashboard.weather')]);
 
-function formatMessage(text: string) {
-  return text
-    .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
-    .replace(/\*(.*?)\*/g, "<em>$1</em>")
-    .replace(/^- (.*)$/gm, "• $1")
-    .replace(/\n/g, "<br>");
-}
 
 function buildModulesPayload() {
   const payload: Record<string, boolean> = {};
@@ -140,8 +168,14 @@ function buildModulesPayload() {
   return payload;
 }
 
-async function sendMessage() {
-  if (!inputMessage.value.trim() || isLoading.value) return;
+// `failed` : bulle d'erreur dont on renvoie la question (bouton Réessayer).
+async function sendMessage(failed?: any) {
+  if (isLoading.value) return;
+  if (failed) {
+    messages.value = messages.value.filter((m) => m !== failed);
+    return askSesily(failed.retryText);
+  }
+  if (!inputMessage.value.trim()) return;
 
   if (showWelcome.value) {
     messages.value.push({
@@ -154,7 +188,11 @@ async function sendMessage() {
   const userMessage = inputMessage.value;
   messages.value.push({ sender: "user", text: userMessage });
   inputMessage.value = "";
+  return askSesily(userMessage);
+}
 
+async function askSesily(userMessage: string) {
+  isLoading.value = true; // avant tout await : bloque un double envoi
   await nextTick();
   chatContainer.value?.scrollTo({
     top: chatContainer.value.scrollHeight,
@@ -162,24 +200,28 @@ async function sendMessage() {
   });
 
   try {
-    isLoading.value = true;
     const res: any = await apiFetch('/api/v2/smart-assistant/', {
       method: "POST",
       body: {
         question: userMessage,
-        session_id: null, // On reste en continu sur cette vue spécialisée
+        session_id: sessionId.value, // On reste en continu sur cette vue spécialisée
         parcel_id: props.parcelId,
         crop_name: null,
         user_modules: buildModulesPayload(),
       },
     });
 
+    updateQuota(res);
+    if (res.session_id) sessionId.value = res.session_id;
     messages.value.push({ sender: "ai", text: res.answer || tr('sharedAssistantAssistantparcel.sorryICouldnTGetAResponse') });
   } catch (err: any) {
-    console.error("Erreur API :", err);
+    updateQuota(err);
+    const e = describeError(err, tr);
+    // La conversation a pu être créée avant l'échec : on la garde pour la suite.
+    if (e.sessionId && !sessionId.value) sessionId.value = e.sessionId;
     messages.value.push({
-      sender: "ai",
-      text: tr('sharedAssistantAssistantparcel.anErrorOccurredWhileCommunicatingWithSes'),
+      sender: "ai", error: true, text: e.text,
+      retryable: e.retryable, retryText: userMessage, upgrade: e.upgrade,
     });
   } finally {
     isLoading.value = false;
